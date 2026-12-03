@@ -64,7 +64,10 @@ $error_message = '';
 
 // Get admin information (only if session is set)
 $admin_id = $_SESSION['user_id'] ?? 0;
-$admin_name = $_SESSION['full_name'] ?? 'Admin';
+$admin_name = trim((string) ($_SESSION['admin_display_name'] ?? ''));
+if ($admin_name === '') {
+    $admin_name = $_SESSION['full_name'] ?? 'Admin';
+}
 
 // Handle GET requests for loading slot map
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action']) && $_GET['action'] === 'load_slot_map') {
@@ -654,6 +657,100 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     
     switch ($action) {
+        case 'switch_admin_account':
+            while (ob_get_level()) {
+                ob_end_clean();
+            }
+            header('Content-Type: application/json');
+            $kind = (string) ($_POST['account_kind'] ?? 'base');
+            $targetId = (int) ($_POST['account_id'] ?? 0);
+            if ($kind === 'base') {
+                unset($_SESSION['admin_switch_id'], $_SESSION['admin_display_name']);
+                echo json_encode(['success' => true]);
+                exit;
+            }
+            if ($targetId <= 0) {
+                echo json_encode(['success' => false, 'message' => 'Choose an admin account.']);
+                exit;
+            }
+            $conn = getDBConnection();
+            if (!$conn) {
+                echo json_encode(['success' => false, 'message' => 'Database connection failed.']);
+                exit;
+            }
+            $ownerId = (int) ($_SESSION['user_id'] ?? 0);
+            $stmt = $conn->prepare('SELECT id, display_name FROM admin_switch_accounts WHERE id = ? AND owner_user_id = ? LIMIT 1');
+            $stmt->bind_param('ii', $targetId, $ownerId);
+            $stmt->execute();
+            $target = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            $conn->close();
+            if (!$target) {
+                echo json_encode(['success' => false, 'message' => 'That admin account is not available.']);
+                exit;
+            }
+            $_SESSION['admin_switch_id'] = (int) $target['id'];
+            $_SESSION['admin_display_name'] = (string) $target['display_name'];
+            $_SESSION['last_activity'] = time();
+            echo json_encode(['success' => true]);
+            exit;
+
+        case 'add_admin_account':
+            while (ob_get_level()) {
+                ob_end_clean();
+            }
+            header('Content-Type: application/json');
+            $newName = trim((string) ($_POST['admin_name'] ?? ''));
+            if ($newName === '' || strlen($newName) < 2 || strlen($newName) > 50) {
+                echo json_encode(['success' => false, 'message' => 'Enter an admin name between 2 and 50 characters.']);
+                exit;
+            }
+            $conn = getDBConnection();
+            if (!$conn) {
+                echo json_encode(['success' => false, 'message' => 'Database connection failed.']);
+                exit;
+            }
+            $conn->query("CREATE TABLE IF NOT EXISTS admin_switch_accounts (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                owner_user_id INT NOT NULL,
+                display_name VARCHAR(50) NOT NULL,
+                profile_photo VARCHAR(255) NULL DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_owner (owner_user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $photoCol = $conn->query("SHOW COLUMNS FROM admin_switch_accounts LIKE 'profile_photo'");
+            if ($photoCol && $photoCol->num_rows === 0) {
+                $conn->query("ALTER TABLE admin_switch_accounts ADD COLUMN profile_photo VARCHAR(255) NULL DEFAULT NULL AFTER display_name");
+            }
+            $ownerId = (int) ($_SESSION['user_id'] ?? 0);
+            $baseName = trim((string) ($_SESSION['full_name'] ?? ''));
+            if (strcasecmp($newName, $baseName) === 0) {
+                $conn->close();
+                echo json_encode(['success' => false, 'message' => 'That name is already on this admin panel.']);
+                exit;
+            }
+            $dup = $conn->prepare('SELECT id FROM admin_switch_accounts WHERE owner_user_id = ? AND LOWER(display_name) = LOWER(?) LIMIT 1');
+            $dup->bind_param('is', $ownerId, $newName);
+            $dup->execute();
+            $exists = $dup->get_result()->fetch_assoc();
+            $dup->close();
+            if ($exists) {
+                $conn->close();
+                echo json_encode(['success' => false, 'message' => 'That name is already on this admin panel.']);
+                exit;
+            }
+            $insert = $conn->prepare('INSERT INTO admin_switch_accounts (owner_user_id, display_name) VALUES (?, ?)');
+            $insert->bind_param('is', $ownerId, $newName);
+            $ok = $insert->execute();
+            $insert->close();
+            $conn->close();
+            if (!$ok) {
+                echo json_encode(['success' => false, 'message' => 'Could not add that admin account.']);
+                exit;
+            }
+            echo json_encode(['success' => true, 'message' => 'Admin account added.']);
+            exit;
+
         case 'approve_vendor':
             // Ensure we only output JSON - clear all output buffers
             while (ob_get_level()) {
@@ -862,13 +959,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($apply_loc === '') {
                         $apply_loc = $vendor['vendor_name'] ?? 'your stall';
                     }
+                    $approval_message = "Your application for {$apply_loc} has been approved.";
+                    if ($notes !== '') {
+                        $approval_message .= "\n\nNotes: {$notes}";
+                    }
             recordApprovalNotification(
                 $conn,
                 (int)$vendor['user_id'],
                 $vendor_id,
-                        'approved',
+                        'approval',
                         'Application Approved',
-                        "Your application for {$apply_loc} has been approved.",
+                        $approval_message,
                 'high',
                 false,
                         'application.php'
@@ -1475,17 +1576,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
                 
-                // Update admin name
-                $stmt = $conn->prepare("UPDATE users SET full_name = ? WHERE user_id = ? AND user_type = 'admin'");
-                $stmt->bind_param("si", $new_name, $admin_id);
-                if (!$stmt->execute()) {
-                    $conn->rollback();
-                    $stmt->close();
-                    $conn->close();
-                    echo json_encode(['success' => false, 'message' => 'Failed to update admin name.']);
-                    exit;
+                $activeSwitchId = (int) ($_SESSION['admin_switch_id'] ?? 0);
+                $conn->query("CREATE TABLE IF NOT EXISTS admin_switch_accounts (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    owner_user_id INT NOT NULL,
+                    display_name VARCHAR(50) NOT NULL,
+                    profile_photo VARCHAR(255) NULL DEFAULT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_owner (owner_user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+                $photoCol = $conn->query("SHOW COLUMNS FROM admin_switch_accounts LIKE 'profile_photo'");
+                if ($photoCol && $photoCol->num_rows === 0) {
+                    $conn->query("ALTER TABLE admin_switch_accounts ADD COLUMN profile_photo VARCHAR(255) NULL DEFAULT NULL AFTER display_name");
                 }
-                $stmt->close();
+
+                if ($activeSwitchId > 0) {
+                    $own = $conn->prepare('SELECT id FROM admin_switch_accounts WHERE id = ? AND owner_user_id = ? LIMIT 1');
+                    $own->bind_param('ii', $activeSwitchId, $admin_id);
+                    $own->execute();
+                    $ownRow = $own->get_result()->fetch_assoc();
+                    $own->close();
+                    if (!$ownRow) {
+                        $conn->rollback();
+                        $conn->close();
+                        echo json_encode(['success' => false, 'message' => 'That admin account is not available.']);
+                        exit;
+                    }
+                    $baseName = trim((string) ($_SESSION['full_name'] ?? ''));
+                    if ($baseName !== '' && strcasecmp($new_name, $baseName) === 0) {
+                        $conn->rollback();
+                        $conn->close();
+                        echo json_encode(['success' => false, 'message' => 'That name is already on this admin panel.']);
+                        exit;
+                    }
+                    $dup = $conn->prepare('SELECT id FROM admin_switch_accounts WHERE owner_user_id = ? AND LOWER(display_name) = LOWER(?) AND id <> ? LIMIT 1');
+                    $dup->bind_param('isi', $admin_id, $new_name, $activeSwitchId);
+                    $dup->execute();
+                    $dupRow = $dup->get_result()->fetch_assoc();
+                    $dup->close();
+                    if ($dupRow) {
+                        $conn->rollback();
+                        $conn->close();
+                        echo json_encode(['success' => false, 'message' => 'That name is already on this admin panel.']);
+                        exit;
+                    }
+                    $stmt = $conn->prepare('UPDATE admin_switch_accounts SET display_name = ? WHERE id = ? AND owner_user_id = ?');
+                    $stmt->bind_param('sii', $new_name, $activeSwitchId, $admin_id);
+                    if (!$stmt->execute()) {
+                        $conn->rollback();
+                        $stmt->close();
+                        $conn->close();
+                        echo json_encode(['success' => false, 'message' => 'Failed to update admin name.']);
+                        exit;
+                    }
+                    $stmt->close();
+                } else {
+                    $dup = $conn->prepare('SELECT id FROM admin_switch_accounts WHERE owner_user_id = ? AND LOWER(display_name) = LOWER(?) LIMIT 1');
+                    $dup->bind_param('is', $admin_id, $new_name);
+                    $dup->execute();
+                    $dupRow = $dup->get_result()->fetch_assoc();
+                    $dup->close();
+                    if ($dupRow) {
+                        $conn->rollback();
+                        $conn->close();
+                        echo json_encode(['success' => false, 'message' => 'That name is already on this admin panel.']);
+                        exit;
+                    }
+                    $stmt = $conn->prepare("UPDATE users SET full_name = ? WHERE user_id = ? AND user_type = 'admin'");
+                    $stmt->bind_param("si", $new_name, $admin_id);
+                    if (!$stmt->execute()) {
+                        $conn->rollback();
+                        $stmt->close();
+                        $conn->close();
+                        echo json_encode(['success' => false, 'message' => 'Failed to update admin name.']);
+                        exit;
+                    }
+                    $stmt->close();
+                }
                 
                 // Update password if provided
                 if (!empty($new_password)) {
@@ -1537,8 +1704,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         exit;
                     }
                     
-                    // Generate unique filename
-                    $profile_pic_filename = 'admin_' . $admin_id . '_' . time() . '.' . $extension;
+                    $profile_pic_filename = $activeSwitchId > 0
+                        ? ('admin_' . $admin_id . '_sw' . $activeSwitchId . '_' . time() . '.' . $extension)
+                        : ('admin_' . $admin_id . '_' . time() . '.' . $extension);
                     $upload_path = $upload_dir . $profile_pic_filename;
                     
                     // Move uploaded file
@@ -1570,9 +1738,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $stmt->close();
                     }
                     
-                    // Update profile picture in database
-                    $stmt = $conn->prepare("UPDATE admin_profiles SET profile_photo = ? WHERE admin_id = ?");
-                    $stmt->bind_param("si", $profile_pic_filename, $admin_id);
+                    if ($activeSwitchId > 0) {
+                        $stmt = $conn->prepare('UPDATE admin_switch_accounts SET profile_photo = ? WHERE id = ? AND owner_user_id = ?');
+                        $stmt->bind_param('sii', $profile_pic_filename, $activeSwitchId, $admin_id);
+                    } else {
+                        $stmt = $conn->prepare("UPDATE admin_profiles SET profile_photo = ? WHERE admin_id = ?");
+                        $stmt->bind_param("si", $profile_pic_filename, $admin_id);
+                    }
                     if (!$stmt->execute()) {
                         $conn->rollback();
                         $stmt->close();
@@ -1586,8 +1758,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Commit transaction
                 $conn->commit();
                 
-                // Update session
-                $_SESSION['full_name'] = $new_name;
+                if ($activeSwitchId > 0) {
+                    $_SESSION['admin_display_name'] = $new_name;
+                } else {
+                    $_SESSION['full_name'] = $new_name;
+                    unset($_SESSION['admin_display_name']);
+                }
                 
                 // Prepare response
                 $response = ['success' => true, 'message' => 'Profile updated successfully!'];
@@ -4047,21 +4223,87 @@ $profile_result = $profile_stmt->get_result();
 $profile_stmt->close();
 }
 
-$admin_photo_url = '';
-$admin_photo_file = trim((string)($admin_profile['profile_photo'] ?? ''));
-if ($admin_photo_file !== '') {
-    $photo_candidates = [
-        $admin_photo_file,
-        'uploads/admin/' . $admin_photo_file,
-        'uploads/admin/' . basename($admin_photo_file),
-    ];
-    foreach ($photo_candidates as $candidate) {
+$dpm_admin_photo_from_file = static function (string $file): string {
+    $file = trim($file);
+    if ($file === '') {
+        return '';
+    }
+    foreach ([$file, 'uploads/admin/' . $file, 'uploads/admin/' . basename($file)] as $candidate) {
         if ($candidate !== '' && is_file($candidate)) {
-            $admin_photo_url = $candidate;
-            break;
+            return $candidate;
         }
     }
+    return '';
+};
+
+$admin_photo_url = '';
+$admin_photo_file = trim((string)($admin_profile['profile_photo'] ?? ''));
+$admin_photo_url = $dpm_admin_photo_from_file($admin_photo_file);
+
+$conn->query("CREATE TABLE IF NOT EXISTS admin_switch_accounts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    owner_user_id INT NOT NULL,
+    display_name VARCHAR(50) NOT NULL,
+    profile_photo VARCHAR(255) NULL DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_owner (owner_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$photoCol = $conn->query("SHOW COLUMNS FROM admin_switch_accounts LIKE 'profile_photo'");
+if ($photoCol && $photoCol->num_rows === 0) {
+    $conn->query("ALTER TABLE admin_switch_accounts ADD COLUMN profile_photo VARCHAR(255) NULL DEFAULT NULL AFTER display_name");
 }
+
+$activeSwitchId = (int) ($_SESSION['admin_switch_id'] ?? 0);
+$baseAdminName = trim((string) ($_SESSION['full_name'] ?? ''));
+if ($baseAdminName === '') {
+    $baseAdminName = 'Admin';
+}
+$admin_accounts = [[
+    'kind' => 'base',
+    'id' => (int) $admin_id,
+    'name' => $baseAdminName,
+    'photo' => $admin_photo_url,
+    'current' => $activeSwitchId === 0,
+]];
+$activeSwitchPhoto = '';
+$switchOwnerId = (int) $admin_id;
+$switchStmt = $conn->prepare('SELECT id, display_name, profile_photo FROM admin_switch_accounts WHERE owner_user_id = ? ORDER BY id ASC');
+if ($switchStmt) {
+    $switchStmt->bind_param('i', $switchOwnerId);
+    $switchStmt->execute();
+    $switchRes = $switchStmt->get_result();
+    $activeStillExists = $activeSwitchId === 0;
+    while ($switchRow = $switchRes->fetch_assoc()) {
+        $switchRowId = (int) ($switchRow['id'] ?? 0);
+        $switchName = (string) ($switchRow['display_name'] ?? 'Admin');
+        $switchPhoto = $dpm_admin_photo_from_file((string) ($switchRow['profile_photo'] ?? ''));
+        $isCurrent = $switchRowId === $activeSwitchId;
+        if ($isCurrent) {
+            $activeStillExists = true;
+            $activeSwitchPhoto = $switchPhoto;
+            $admin_name = $switchName;
+            $_SESSION['admin_display_name'] = $switchName;
+        }
+        $admin_accounts[] = [
+            'kind' => 'name',
+            'id' => $switchRowId,
+            'name' => $switchName,
+            'photo' => $switchPhoto,
+            'current' => $isCurrent,
+        ];
+    }
+    $switchStmt->close();
+    if (!$activeStillExists) {
+        unset($_SESSION['admin_switch_id'], $_SESSION['admin_display_name']);
+        $activeSwitchId = 0;
+        $admin_name = $baseAdminName;
+        $admin_accounts[0]['current'] = true;
+        $activeSwitchPhoto = '';
+    }
+}
+$admin_header_photo = $activeSwitchId > 0 ? $activeSwitchPhoto : $admin_photo_url;
+$edit_profile_photo = $admin_header_photo;
+$edit_profile_name = $admin_name;
 
 // FINAL ABSOLUTE SQL FIX: Run one last time before closing connection
 // This ensures statuses are PERMANENTLY correct
@@ -5384,6 +5626,205 @@ console.log('Check console for errors and network requests');
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+  .admin-switch-btn {
+    width: 28px;
+    height: 28px;
+    margin-left: 2px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+  }
+  .admin-switch-btn:hover {
+    background: #fff1e8;
+    color: #ff7a1a;
+  }
+  body.dark-mode .admin-switch-btn {
+    color: #cbd5e1;
+  }
+  #switchAccountList[hidden],
+  #switchAccountForm[hidden],
+  .admin-switch-back[hidden] {
+    display: none !important;
+  }
+  #switchAccountModal {
+    z-index: 4000;
+  }
+  .admin-switch-card {
+    width: min(440px, calc(100% - 32px));
+    background: #ffffff;
+    border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+    padding: 22px 18px 14px;
+    color: #1c1c1e;
+  }
+  .admin-switch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .admin-switch-head h2 {
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    text-align: left;
+    font-size: 22px;
+    font-weight: 700;
+    color: #2c3e50;
+  }
+  .admin-switch-back {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    font-size: 16px;
+    flex: 0 0 36px;
+  }
+  .admin-switch-head .close {
+    flex: 0 0 40px;
+    margin-left: auto;
+  }
+  .admin-switch-back:hover,
+  .admin-switch-row:hover,
+  .admin-switch-add:hover {
+    background: #f4f6fb;
+  }
+  .admin-switch-row,
+  .admin-switch-add {
+    width: 100%;
+    border: none;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 8px;
+    border-radius: 12px;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+  }
+  .admin-switch-row strong,
+  .admin-switch-add strong {
+    font-size: 0.98rem;
+    font-weight: 700;
+  }
+  .admin-switch-avatar {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex: 0 0 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: #fff;
+    font-weight: 700;
+  }
+  .admin-switch-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .admin-switch-check {
+    margin-left: auto;
+    color: #ff7a1a;
+    font-size: 16px;
+  }
+  .admin-switch-add {
+    margin-top: 6px;
+    border-top: 1px solid #eef2f7;
+    border-radius: 0 0 12px 12px;
+    padding-top: 14px;
+  }
+  .admin-switch-plus {
+    background: #e8edf5;
+    color: #334155;
+    font-size: 18px;
+  }
+  .admin-switch-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .admin-switch-form label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #334155;
+  }
+  .admin-switch-form input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 0.95rem;
+    background: #fff;
+    color: #1c1c1e;
+  }
+  .admin-switch-save {
+    margin-top: 6px;
+    border: none;
+    border-radius: 10px;
+    padding: 11px 14px;
+    background: #ff7a1a;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .admin-switch-save:hover { background: #e86a0e; }
+  .admin-switch-error {
+    margin: 0;
+    color: #b91c1c;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  body.dark-mode .admin-switch-btn:hover {
+    background: #2c2c2c;
+    color: #ff9f43;
+  }
+  body.dark-mode .admin-switch-card {
+    background: #1e1e1e;
+    color: #f8fafc;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+  body.dark-mode .admin-switch-head h2,
+  body.dark-mode .admin-switch-back,
+  body.dark-mode .admin-switch-form label {
+    color: #ffffff;
+  }
+  body.dark-mode .admin-switch-back:hover,
+  body.dark-mode .admin-switch-row:hover,
+  body.dark-mode .admin-switch-add:hover {
+    background: #2c2c2c;
+  }
+  body.dark-mode .admin-switch-add {
+    border-top-color: #333;
+  }
+  body.dark-mode .admin-switch-plus {
+    background: #334155;
+    color: #f8fafc;
+  }
+  body.dark-mode .admin-switch-form input {
+    background: #111827;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  body.dark-mode .admin-switch-check {
+    color: #ff9f43;
   }
   .content {
     padding: 32px;
@@ -10006,7 +10447,48 @@ console.log('Check console for errors and network requests');
   }
   
   body.dark-mode .modal-header h2 {
-    color: #e0e0e0;
+    color: #ffffff;
+  }
+
+  body.dark-mode #vendorModal .modal-content,
+  body.dark-mode #vendorModal .modal-body,
+  body.dark-mode #vendorModal .vendor-info,
+  body.dark-mode #vendorModal .documents-section,
+  body.dark-mode #vendorModal .admin-notes {
+    background: #1a1a1a;
+    color: #ffffff;
+  }
+  body.dark-mode #vendorModal .modal-header h2,
+  body.dark-mode #vendorModal h3,
+  body.dark-mode #vendorModal .info-item label,
+  body.dark-mode #vendorModal .info-item span,
+  body.dark-mode #vendorModal .admin-notes p,
+  body.dark-mode #vendorModal .no-documents,
+  body.dark-mode #vendorModal .no-documents p {
+    color: #ffffff;
+  }
+  body.dark-mode #vendorModal .action-section {
+    border-top-color: #333;
+  }
+  body.dark-mode #vendorModal .info-item .badge {
+    color: #000000;
+  }
+  body.dark-mode #vendorModal .document-item {
+    background: #242424;
+    color: #ffffff;
+  }
+  body.dark-mode #vendorModal .document-name,
+  body.dark-mode #vendorModal .document-meta,
+  body.dark-mode #vendorModal .document-meta span {
+    color: #ffffff;
+  }
+  body.dark-mode #vendorModal .document-actions .btn-secondary {
+    background: #ffffff;
+    color: #1c1c1e;
+  }
+  body.dark-mode #vendorModal .document-actions .btn-secondary:hover {
+    background: #f4f4f5;
+    color: #1c1c1e;
   }
   
   body.dark-mode .close-modal {
@@ -10140,15 +10622,18 @@ console.log('Check console for errors and network requests');
         <span></span>
         <span></span>
       </button>
-      <div class="user-info" onclick="event.stopPropagation(); openProfileModal(); return false;">
-        <span id="adminName"><?php echo htmlspecialchars($admin_name); ?></span>
-        <div class="user-avatar" id="headerAvatar">
-          <?php if (!empty($admin_photo_url)): ?>
-            <img src="<?php echo htmlspecialchars($admin_photo_url); ?>" alt="Admin">
+      <div class="user-info">
+        <span id="adminName" onclick="event.stopPropagation(); openProfileModal(); return false;"><?php echo htmlspecialchars($admin_name); ?></span>
+        <div class="user-avatar" id="headerAvatar" onclick="event.stopPropagation(); openProfileModal(); return false;">
+          <?php if (!empty($admin_header_photo)): ?>
+            <img src="<?php echo htmlspecialchars($admin_header_photo); ?>" alt="Admin">
           <?php else: ?>
             <?php echo strtoupper(substr($admin_name, 0, 1)); ?>
           <?php endif; ?>
         </div>
+        <button type="button" class="admin-switch-btn" onclick="event.stopPropagation(); openSwitchAccount(); return false;" aria-label="Switch account">
+          <i class="fas fa-chevron-down"></i>
+        </button>
       </div>
     </div>
     <div class="content">
@@ -12593,6 +13078,47 @@ console.log('Check console for errors and network requests');
   </div>
 </div>
 
+<!-- Switch account -->
+<div id="switchAccountModal" class="modal" onclick="if (event.target === this) closeSwitchAccount();">
+  <div class="admin-switch-card" role="dialog" aria-modal="true" aria-labelledby="switchAccountTitle">
+    <div class="admin-switch-head">
+      <button type="button" class="admin-switch-back" id="switchAccountBack" onclick="showSwitchAccountList()" hidden aria-label="Back">
+        <i class="fas fa-arrow-left"></i>
+      </button>
+      <h2 id="switchAccountTitle">Switch account</h2>
+      <button type="button" class="close" onclick="closeSwitchAccount()" aria-label="Close">&times;</button>
+    </div>
+    <div id="switchAccountList">
+      <?php foreach ($admin_accounts as $acct): ?>
+        <button type="button" class="admin-switch-row" data-switch-current="<?php echo !empty($acct['current']) ? '1' : '0'; ?>" onclick="switchAdminAccount('<?php echo $acct['kind'] === 'base' ? 'base' : 'name'; ?>', <?php echo (int) $acct['id']; ?>, <?php echo !empty($acct['current']) ? 'true' : 'false'; ?>)">
+          <span class="admin-switch-avatar">
+            <?php if ($acct['photo'] !== ''): ?>
+              <img src="<?php echo htmlspecialchars($acct['photo'], ENT_QUOTES, 'UTF-8'); ?>" alt="">
+            <?php else: ?>
+              <?php echo strtoupper(substr($acct['name'], 0, 1)); ?>
+            <?php endif; ?>
+          </span>
+          <strong><?php echo htmlspecialchars($acct['name'], ENT_QUOTES, 'UTF-8'); ?></strong>
+          <?php if (!empty($acct['current'])): ?>
+            <i class="fas fa-check admin-switch-check" aria-label="Current account"></i>
+          <?php endif; ?>
+        </button>
+      <?php endforeach; ?>
+      <button type="button" class="admin-switch-add" onclick="showAddAdminAccount()">
+        <span class="admin-switch-avatar admin-switch-plus"><i class="fas fa-plus"></i></span>
+        <strong>Add account</strong>
+      </button>
+      <p class="admin-switch-error" id="switchAccountError" hidden></p>
+    </div>
+    <form id="switchAccountForm" class="admin-switch-form" hidden onsubmit="submitAddAdminAccount(event)">
+      <label for="newAdminName">Name</label>
+      <input type="text" id="newAdminName" name="admin_name" maxlength="50" required autocomplete="off">
+      <p class="admin-switch-error" id="addAdminError" hidden></p>
+      <button type="submit" class="admin-switch-save" id="addAdminSaveBtn">Add account</button>
+    </form>
+  </div>
+</div>
+
 <!-- Profile Modal -->
 <div id="profileModal" class="modal">
   <div class="modal-content">
@@ -12603,10 +13129,10 @@ console.log('Check console for errors and network requests');
     <div class="profile-photo-section">
       <label class="profile-photo-preview" for="adminPhotoInput" id="profilePhotoPreview" title="Click to upload profile photo">
         <span class="profile-photo-inner" id="adminAvatarInner">
-          <?php if (!empty($admin_photo_url)): ?>
-            <img src="<?php echo htmlspecialchars($admin_photo_url); ?>" alt="Admin">
+          <?php if (!empty($edit_profile_photo)): ?>
+            <img src="<?php echo htmlspecialchars($edit_profile_photo); ?>" alt="Admin">
           <?php else: ?>
-            <?php echo strtoupper(substr($admin_name, 0, 1)); ?>
+            <?php echo strtoupper(substr($edit_profile_name, 0, 1)); ?>
           <?php endif; ?>
         </span>
         <span class="profile-photo-overlay"><i class="fas fa-camera"></i></span>
@@ -12616,7 +13142,7 @@ console.log('Check console for errors and network requests');
     </div>
     <div class="form-group">
       <label>Admin Name</label>
-      <input type="text" id="adminNameInput" name="admin_display_name" value="<?php echo htmlspecialchars($admin_name); ?>" autocomplete="off" />
+      <input type="text" id="adminNameInput" name="admin_display_name" value="<?php echo htmlspecialchars($edit_profile_name); ?>" autocomplete="off" />
     </div>
     <!-- Dummy fields: reduce browser password autofill into Current Password -->
     <input type="text" name="username" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" value="">
@@ -14026,6 +14552,110 @@ console.log('Check console for errors and network requests');
     });
   }
 
+  function openSwitchAccount() {
+    var modal = document.getElementById('switchAccountModal');
+    if (!modal) return;
+    showSwitchAccountList();
+    modal.classList.add('show');
+    document.body.classList.add('modal-open');
+  }
+
+  function closeSwitchAccount() {
+    var modal = document.getElementById('switchAccountModal');
+    if (modal) modal.classList.remove('show');
+    document.body.classList.remove('modal-open');
+  }
+
+  function showSwitchAccountList() {
+    var list = document.getElementById('switchAccountList');
+    var form = document.getElementById('switchAccountForm');
+    var title = document.getElementById('switchAccountTitle');
+    var back = document.getElementById('switchAccountBack');
+    var err = document.getElementById('switchAccountError');
+    if (list) list.hidden = false;
+    if (form) form.hidden = true;
+    if (title) title.textContent = 'Switch account';
+    if (back) back.hidden = true;
+    if (err) err.hidden = true;
+  }
+
+  function showAddAdminAccount() {
+    var list = document.getElementById('switchAccountList');
+    var form = document.getElementById('switchAccountForm');
+    var title = document.getElementById('switchAccountTitle');
+    var back = document.getElementById('switchAccountBack');
+    var err = document.getElementById('addAdminError');
+    if (list) list.hidden = true;
+    if (form) {
+      form.hidden = false;
+      form.reset();
+    }
+    if (title) title.textContent = 'Add account';
+    if (back) back.hidden = false;
+    if (err) err.hidden = true;
+  }
+
+  function switchAdminAccount(kind, accountId, isCurrent) {
+    if (isCurrent) {
+      closeSwitchAccount();
+      return;
+    }
+    var body = new URLSearchParams();
+    body.set('action', 'switch_admin_account');
+    body.set('account_kind', kind);
+    body.set('account_id', String(accountId));
+    fetch('adminpanel.php', { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function(res) { return res.json(); })
+      .then(function(data) {
+        if (data && data.success) {
+          window.location.reload();
+          return;
+        }
+        var err = document.getElementById('switchAccountError');
+        if (err) {
+          err.hidden = false;
+          err.textContent = (data && data.message) ? data.message : 'Could not switch account.';
+        }
+      })
+      .catch(function() {
+        var err = document.getElementById('switchAccountError');
+        if (err) {
+          err.hidden = false;
+          err.textContent = 'Could not switch account.';
+        }
+      });
+  }
+
+  function submitAddAdminAccount(event) {
+    event.preventDefault();
+    var btn = document.getElementById('addAdminSaveBtn');
+    var err = document.getElementById('addAdminError');
+    if (btn) btn.disabled = true;
+    var body = new URLSearchParams();
+    body.set('action', 'add_admin_account');
+    body.set('admin_name', document.getElementById('newAdminName').value);
+    fetch('adminpanel.php', { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function(res) { return res.json(); })
+      .then(function(data) {
+        if (data && data.success) {
+          window.location.reload();
+          return;
+        }
+        if (btn) btn.disabled = false;
+        if (err) {
+          err.hidden = false;
+          err.textContent = (data && data.message) ? data.message : 'Could not add that account.';
+        }
+      })
+      .catch(function() {
+        if (btn) btn.disabled = false;
+        if (err) {
+          err.hidden = false;
+          err.textContent = 'Could not add that account.';
+        }
+      });
+  }
+
   function openProfileModal() {
     document.getElementById('profileModal').classList.add('show');
     document.body.classList.add('modal-open');
@@ -14172,6 +14802,7 @@ console.log('Check console for errors and network requests');
           document.getElementById('confirmPassword').value = '';
           
           updateAvatarInitial(adminName);
+          syncCurrentSwitchAccount(adminName, '');
           
         } else {
           alert('Error: ' + data.message);
@@ -14201,15 +14832,33 @@ console.log('Check console for errors and network requests');
     var header = document.getElementById('headerAvatar');
     if (inner) inner.innerHTML = imgHtml;
     if (header) header.innerHTML = imgHtml;
+    syncCurrentSwitchAccount('', url);
+  }
+
+  function syncCurrentSwitchAccount(name, photoUrl) {
+    var row = document.querySelector('.admin-switch-row[data-switch-current="1"]');
+    if (!row) return;
+    var label = row.querySelector('strong');
+    if (label && name) label.textContent = name;
+    var avatar = row.querySelector('.admin-switch-avatar');
+    if (!avatar) return;
+    if (photoUrl) {
+      avatar.innerHTML = '<img src="' + String(photoUrl).replace(/"/g, '&quot;') + '" alt="">';
+      return;
+    }
+    if (name && !avatar.querySelector('img')) {
+      avatar.textContent = (name || '').trim().charAt(0).toUpperCase() || 'A';
+    }
   }
 
   function updateAvatarInitial(name) {
     var inner = document.getElementById('adminAvatarInner');
     if (!inner || inner.querySelector('img')) return;
-    inner.textContent = (name || '').trim().charAt(0).toUpperCase() || 'A';
+    var letter = (name || '').trim().charAt(0).toUpperCase() || 'A';
+    inner.textContent = letter;
     var header = document.getElementById('headerAvatar');
     if (header && !header.querySelector('img')) {
-      header.textContent = (name || '').trim().charAt(0).toUpperCase() || 'A';
+      header.textContent = letter;
     }
   }
 
