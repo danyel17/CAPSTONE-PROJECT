@@ -159,7 +159,9 @@ function handleVendorRejection($conn, $admin_id, $admin_name, $ip_address, $user
     
     // Validate rejection reason
     $valid_reasons = [
+        'Incomplete Documents',
         'Incomplete Documentation',
+        'Invalid Documents',
         'Invalid Business License',
         'Missing Required Documents',
         'Incorrect Information',

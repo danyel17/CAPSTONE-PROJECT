@@ -52,7 +52,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
         
         try {
-            $stmt = $conn->prepare("SELECT vendor_id, vendor_name, section, block, application_type, status, submitted_date FROM vendors WHERE vendor_id = ? AND user_id = ?");
+            $stall_select = '';
+            $stall_col = $conn->query("SHOW COLUMNS FROM vendors LIKE 'stall_number'");
+            if ($stall_col && $stall_col->num_rows > 0) {
+                $stall_select .= ', stall_number';
+            }
+            $stall_block_col = $conn->query("SHOW COLUMNS FROM vendors LIKE 'stall_block'");
+            if ($stall_block_col && $stall_block_col->num_rows > 0) {
+                $stall_select .= ', stall_block';
+            }
+            $stmt = $conn->prepare("SELECT vendor_id, vendor_name, section, block, application_type, status, submitted_date" . $stall_select . " FROM vendors WHERE vendor_id = ? AND user_id = ?");
             $stmt->bind_param("ii", $vendor_id, $user_id);
             $stmt->execute();
             $result = $stmt->get_result();
@@ -303,6 +312,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $full_name = trim($_POST['full_name'] ?? '');
         $section = trim($_POST['section'] ?? '');
         $block = trim($_POST['block'] ?? '');
+        $stall_number = isset($_POST['stall_number']) ? (int) $_POST['stall_number'] : 0;
         $application_type = $_POST['application_type'] ?? 'new';
         
         if ($vendor_id <= 0 || empty($full_name) || empty($section) || empty($block)) {
@@ -368,10 +378,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             dpmEnsureVendorResubmitTrigger($conn);
             dpmDisableLegacyStatusAutoFix($conn);
             
+            $stall_col = $conn->query("SHOW COLUMNS FROM vendors LIKE 'stall_number'");
+            if ($stall_col && $stall_col->num_rows === 0) {
+                $conn->query("ALTER TABLE vendors ADD COLUMN stall_number INT NULL");
+            }
+            $stall_set = $stall_number > 0 ? ", stall_number = ?" : "";
+
             // Update vendor information - reset to pending for admin queue (clear review flags)
             $stmt = $conn->prepare("
                 UPDATE vendors 
-                SET vendor_name = ?, section = ?, block = ?, 
+                SET vendor_name = ?, section = ?, block = ?" . $stall_set . ",
                     status = 'pending',
                     review_status = 'pending',
                     is_reviewed = 0,
@@ -382,7 +398,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 WHERE vendor_id = ? AND user_id = ? AND application_type = ?
                 AND status <> 'approved'
             ");
-            $stmt->bind_param("sssiis", $full_name, $section, $block, $vendor_id, $user_id, $application_type);
+            if ($stall_number > 0) {
+                $stmt->bind_param("sssiiis", $full_name, $section, $block, $stall_number, $vendor_id, $user_id, $application_type);
+            } else {
+                $stmt->bind_param("sssiis", $full_name, $section, $block, $vendor_id, $user_id, $application_type);
+            }
             
             if (!$stmt->execute()) {
                 throw new Exception("Failed to update vendor: " . $stmt->error);
@@ -1478,9 +1498,19 @@ function notif_is_receipt_invalid(array $item): bool {
     return strtolower(trim((string)($item['status'] ?? ''))) === 'rejected';
 }
 
+function notif_display_reason(string $reason): string {
+    $reason = trim($reason);
+    $labels = [
+        'Invalid Business License' => 'Invalid Documents',
+        'Incomplete Documentation' => 'Incomplete Documents',
+        'Missing Required Documents' => 'Incomplete Documents',
+    ];
+    return $labels[$reason] ?? $reason;
+}
+
 function notif_extract_reason(string $message): string {
     if (preg_match('/(?:Invalid\s+)?Reason:\s*(.+?)(?:\n\n|\nNotes:|\nYou can|$)/is', $message, $m)) {
-        return trim($m[1]);
+        return notif_display_reason(trim($m[1]));
     }
     return '';
 }
@@ -3700,6 +3730,10 @@ function notif_card_message(array $item): string {
       gap: 0.85rem;
     }
 
+    .edit-notif-modal .edit-field--full {
+      grid-column: 1 / -1;
+    }
+
     @media (max-width: 560px) {
       .edit-notif-modal .edit-field-grid {
         grid-template-columns: 1fr;
@@ -4397,6 +4431,11 @@ function notif_card_message(array $item): string {
           <div class="edit-modal-section-label"><i class="fas fa-store"></i> Stall Assignment</div>
           <div class="edit-field-grid">
             <div class="edit-field">
+              <label for="edit_stall_number">Stall Number</label>
+              <input type="text" id="edit_stall_number" class="edit-field-readonly" readonly disabled placeholder="Stall number">
+              <input type="hidden" id="edit_stall_number_hidden" name="stall_number">
+            </div>
+            <div class="edit-field">
               <label for="edit_section">Section <span class="edit-required">*</span></label>
               <select id="edit_section" name="section" required disabled>
                 <option value="">Select a section</option>
@@ -4411,7 +4450,7 @@ function notif_card_message(array $item): string {
               </select>
               <input type="hidden" id="edit_section_hidden" name="section">
             </div>
-            <div class="edit-field">
+            <div class="edit-field edit-field--full">
               <label for="edit_block">Block <span class="edit-required">*</span></label>
               <select id="edit_block" name="block" required disabled>
                 <option value="">Select a Block</option>
@@ -4424,6 +4463,12 @@ function notif_card_message(array $item): string {
                 <option value="BOT Block E">BOT Block E</option>
                 <option value="BOT Behind Block B">BOT Behind Block B</option>
                 <option value="BOT Behind Block C">BOT Behind Block C</option>
+                <option value="BOT BLOCK A">BOT BLOCK A</option>
+                <option value="BOT BLOCK B">BOT BLOCK B</option>
+                <option value="BOT BLOCK C">BOT BLOCK C</option>
+                <option value="BOT BLOCK D">BOT BLOCK D</option>
+                <option value="BOT BLOCK E">BOT BLOCK E</option>
+                <option value="BOT BEHIND BLOCK C">BOT BEHIND BLOCK C</option>
               </select>
               <input type="hidden" id="edit_block_hidden" name="block">
             </div>
@@ -5554,6 +5599,65 @@ function notif_card_message(array $item): string {
     if (check) check.style.display = 'inline';
   }
 
+  function setEditLockedSelect(select, hidden, value) {
+    const wanted = String(value || '').trim();
+    if (!select) return;
+    let matched = '';
+    if (wanted) {
+      for (let i = 0; i < select.options.length; i++) {
+        if (select.options[i].value.toLowerCase() === wanted.toLowerCase()) {
+          select.selectedIndex = i;
+          matched = select.options[i].value;
+          break;
+        }
+      }
+      if (!matched) {
+        const opt = document.createElement('option');
+        opt.value = wanted;
+        opt.textContent = wanted;
+        select.appendChild(opt);
+        select.value = wanted;
+        matched = wanted;
+      }
+    } else {
+      select.selectedIndex = 0;
+    }
+    if (hidden) hidden.value = matched;
+  }
+
+  function editBlockValue(vendor) {
+    const sectionBlocks = {
+      'Fruits and Vegetables Section': 'Market Tienda Bldg',
+      'Meat and Chicken Section': 'Block A',
+      'Fresh Fish Section': 'Block B',
+      'Dried and Salted Fish Section': 'Block C',
+      'Groceries Sari-Sari Section': 'Market Tienda Bldg',
+      'Service Section': 'Market Tienda Bldg',
+      'Eateries and Cooked Food Section': 'BOT Block E',
+      'Dry Goods Section': 'Market Tienda Bldg',
+      'Special Area Section': 'Market Tienda Bldg'
+    };
+    const dbBlocks = {
+      'BOT BLOCK A': 'Block A',
+      'BOT BLOCK B': 'Block B',
+      'BOT BLOCK C': 'Block C',
+      'BOT BLOCK E': 'BOT Block E',
+      'BOT BEHIND BLOCK B': 'BOT Behind Block B',
+      'BOT BEHIND BLOCK C': 'BOT Behind Block C',
+      'FRUITS VEG': 'Market Tienda Bldg',
+      'SPECIAL AREA SECTION TOP': 'Market Tienda Bldg',
+      'SERVICE SECTION': 'Market Tienda Bldg',
+      'DRY GOODS SECTION': 'Market Tienda Bldg',
+      'SPECIAL AREA SECTION': 'Market Tienda Bldg',
+      'DAET ELEVATED PLAZA': 'Daet Elevated Plaza'
+    };
+    const stored = String(vendor.block || '').trim();
+    if (stored) return stored;
+    const mapped = dbBlocks[String(vendor.stall_block || '').trim().toUpperCase()];
+    if (mapped) return mapped;
+    return sectionBlocks[String(vendor.section || '').trim()] || '';
+  }
+
   function openEditModal(vendorId, applicationType) {
     const modal = document.getElementById('editApplicationModal');
     modal.style.display = 'flex';
@@ -5567,6 +5671,10 @@ function notif_card_message(array $item): string {
     document.getElementById('edit_existing_docs_list').innerHTML = '';
     document.getElementById('edit_fileList').style.display = 'none';
     document.getElementById('edit_fileList').innerHTML = '';
+    const stallInput = document.getElementById('edit_stall_number');
+    const stallHidden = document.getElementById('edit_stall_number_hidden');
+    if (stallInput) stallInput.value = '';
+    if (stallHidden) stallHidden.value = '';
     filesToDelete = []; // Reset files to delete
     
     // Load vendor data
@@ -5597,12 +5705,15 @@ function notif_card_message(array $item): string {
         const blockHidden = document.getElementById('edit_block_hidden');
         
         if (sectionSelect && vendor.section) {
-          sectionSelect.value = vendor.section;
-          sectionHidden.value = vendor.section;
+          setEditLockedSelect(sectionSelect, sectionHidden, vendor.section);
         }
-        if (blockSelect && vendor.block) {
-          blockSelect.value = vendor.block;
-          blockHidden.value = vendor.block;
+        const stallInput = document.getElementById('edit_stall_number');
+        const stallHidden = document.getElementById('edit_stall_number_hidden');
+        const stallNo = parseInt(vendor.stall_number, 10) || 0;
+        if (stallInput) stallInput.value = stallNo > 0 ? String(stallNo) : '';
+        if (stallHidden) stallHidden.value = stallNo > 0 ? String(stallNo) : '';
+        if (blockSelect) {
+          setEditLockedSelect(blockSelect, blockHidden, editBlockValue(vendor));
         }
         
         // Sync disabled selects with hidden inputs on change (if somehow changed)
@@ -5922,6 +6033,12 @@ function notif_card_message(array $item): string {
       if (blockSelect && blockSelect.value) {
         formData.append('block', blockSelect.value);
       }
+    }
+    const stallHidden = form.querySelector('#edit_stall_number_hidden');
+    const stallInput = form.querySelector('#edit_stall_number');
+    const stallValue = (stallHidden && stallHidden.value) || (stallInput && stallInput.value) || '';
+    if (String(stallValue).trim() !== '') {
+      formData.append('stall_number', String(stallValue).trim());
     }
     if (actionField && actionField.value) {
       formData.append('action', actionField.value);

@@ -14,7 +14,7 @@
       titles: { 1: 'Register here', 2: 'Almost there', 3: 'Secure your account' },
       hints: {
         1: 'Step 1 of 3 — name, email & phone',
-        2: 'Step 2 of 3 — age, gender & address',
+        2: 'Step 2 of 3 — birthdate, gender & address',
         3: 'Step 3 of 3 — create your password'
       }
     },
@@ -22,7 +22,7 @@
       titles: { 1: 'Magrehistro dito', 2: 'Malapit na', 3: 'I-secure ang iyong account' },
       hints: {
         1: 'Hakbang 1 ng 3 — pangalan, email at telepono',
-        2: 'Hakbang 2 ng 3 — edad, kasarian at tirahan',
+        2: 'Hakbang 2 ng 3 — kaarawan, kasarian at tirahan',
         3: 'Hakbang 3 ng 3 — gumawa ng password'
       }
     }
@@ -70,6 +70,7 @@
       Email: 'Email',
       'Phone Number': 'Numero ng Telepono',
       Age: 'Edad',
+      Birthdate: 'Kaarawan',
       Gender: 'Kasarian',
       Password: 'Password',
       'Confirm Password': 'Kumpirmahin ang Password',

@@ -16,6 +16,7 @@ function ensureUserProfileColumns($conn) {
     $cols = [
         'gender'              => "ALTER TABLE users ADD COLUMN gender VARCHAR(20) NULL AFTER phone_number",
         'age'                 => "ALTER TABLE users ADD COLUMN age INT NULL AFTER gender",
+        'birthdate'           => "ALTER TABLE users ADD COLUMN birthdate DATE NULL",
         'residential_address' => "ALTER TABLE users ADD COLUMN residential_address VARCHAR(255) NULL AFTER age",
     ];
     foreach ($cols as $name => $sql) {
@@ -24,6 +25,30 @@ function ensureUserProfileColumns($conn) {
             $conn->query($sql);
         }
     }
+}
+
+function parseRegistrationBirthdate(string $value): ?array {
+    if (!preg_match('/^(\d{2})\/(\d{2})\/(\d{2})$/', $value, $match)) {
+        return null;
+    }
+    $month = (int) $match[1];
+    $day = (int) $match[2];
+    $year = 2000 + (int) $match[3];
+    $today = new DateTime('today');
+    $date = DateTime::createFromFormat('!Y-n-j', $year . '-' . $month . '-' . $day);
+    if (!$date || $date->format('Y-n-j') !== $year . '-' . $month . '-' . $day) {
+        return null;
+    }
+    if ($date > $today) {
+        $date->modify('-100 years');
+    }
+    if ($date > $today) {
+        return null;
+    }
+    return [
+        'date' => $date->format('Y-m-d'),
+        'age' => $today->diff($date)->y,
+    ];
 }
 
 $error_message = '';
@@ -74,8 +99,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['auth_register'])) {
     $full_name = trim($_POST['fullname'] ?? '');
     $phone_number = trim($_POST['phone_number'] ?? '');
     $gender = trim($_POST['gender'] ?? '');
-    $age = trim($_POST['age'] ?? '');
+    $birthdate_input = trim($_POST['birthdate'] ?? '');
     $residential_address = trim($_POST['residential_address'] ?? '');
+    $parsed_birthdate = parseRegistrationBirthdate($birthdate_input);
     $terms_accepted = isset($_POST['terms_accepted']);
 
     $phone_digits = preg_replace('/\D+/', '', $phone_number);
@@ -95,11 +121,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['auth_register'])) {
         $error_message = "This email is already registered. Please use a different email or login.";
         $reg_start_step = 1;
         $highlight_email = true;
-    } elseif (empty($gender) || empty($age) || empty($residential_address)) {
-        $error_message = "Please provide your gender, age, and residential address.";
+    } elseif (empty($gender) || $birthdate_input === '' || empty($residential_address)) {
+        $error_message = "Please provide your gender, birthdate, and residential address.";
         $reg_start_step = 2;
-    } elseif (!is_numeric($age) || (int)$age < 15 || (int)$age > 120) {
-        $error_message = "Please enter a valid age.";
+    } elseif ($parsed_birthdate === null) {
+        $error_message = "Enter your birthdate as MM/DD/YY, for example 04/15/06.";
+        $reg_start_step = 2;
+    } elseif ($parsed_birthdate['age'] < 15 || $parsed_birthdate['age'] > 120) {
+        $error_message = "Birthdate must be for someone 15 to 120 years old.";
         $reg_start_step = 2;
     } elseif ($password !== $confirm_password) {
         $error_message = "Passwords do not match.";
@@ -120,10 +149,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['auth_register'])) {
                 $conn = getDBConnection();
                 if ($conn) {
                     ensureUserProfileColumns($conn);
-                    $age_int = (int)$age;
-                    $stmt = $conn->prepare("UPDATE users SET gender = ?, age = ?, residential_address = ? WHERE user_id = ?");
+                    $birth_sql = $parsed_birthdate['date'];
+                    $age_int = $parsed_birthdate['age'];
+                    $stmt = $conn->prepare("UPDATE users SET gender = ?, age = ?, birthdate = ?, residential_address = ? WHERE user_id = ?");
                     if ($stmt) {
-                        $stmt->bind_param("sisi", $gender, $age_int, $residential_address, $result['user_id']);
+                        $stmt->bind_param("sissi", $gender, $age_int, $birth_sql, $residential_address, $result['user_id']);
                         $stmt->execute();
                         $stmt->close();
                     }
@@ -148,7 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['auth_register'])) {
                 $highlight_email = true;
             } elseif (preg_match('/password|terms/i', $error_message)) {
                 $reg_start_step = 3;
-            } elseif (preg_match('/gender|age|address/i', $error_message)) {
+            } elseif (preg_match('/gender|birthdate|address/i', $error_message)) {
                 $reg_start_step = 2;
             } else {
                 $reg_start_step = 1;
@@ -793,10 +823,10 @@ $pv = function ($key) {
 
                     <div class="step-panel" data-step="2">
                         <div class="field">
-                            <label for="age">Age</label>
+                            <label for="birthdate">Birthdate</label>
                             <div class="field-control">
                                 <i class="fas fa-calendar"></i>
-                                <input type="number" id="age" name="age" placeholder="e.g. 25" min="15" max="120" value="<?php echo $pv('age'); ?>" required>
+                                <input type="text" id="birthdate" name="birthdate" placeholder="MM/DD/YY" inputmode="numeric" maxlength="8" pattern="\d{2}/\d{2}/\d{2}" title="MM/DD/YY, for example 04/15/06" value="<?php echo $pv('birthdate'); ?>" required autocomplete="bday">
                             </div>
                         </div>
                         <div class="field">
@@ -1012,7 +1042,7 @@ $pv = function ($key) {
         var titles = { 1: 'Register here', 2: 'Almost there', 3: 'Secure your account' };
         var hints = {
             1: 'Step 1 of 3 — name, email & phone',
-            2: 'Step 2 of 3 — age, gender & address',
+            2: 'Step 2 of 3 — birthdate, gender & address',
             3: 'Step 3 of 3 — create your password'
         };
 
@@ -1070,6 +1100,17 @@ $pv = function ($key) {
                     }
                     phone.setCustomValidity('');
                 }
+            }
+            if (n === 2) {
+                var birth = document.getElementById('birthdate');
+                if (birth && !/^\d{2}\/\d{2}\/\d{2}$/.test(birth.value)) {
+                    birth.setCustomValidity('Use MM/DD/YY, for example 04/15/06.');
+                    birth.reportValidity();
+                    birth.setCustomValidity('');
+                    birth.focus();
+                    return false;
+                }
+                if (birth) birth.setCustomValidity('');
             }
             if (n === 3) {
                 var pw = document.getElementById('password');
@@ -1258,6 +1299,19 @@ $pv = function ($key) {
             }
         });
 
+        var birthInput = document.getElementById('birthdate');
+        if (birthInput) {
+            birthInput.addEventListener('input', function () {
+                var digits = birthInput.value.replace(/\D/g, '').slice(0, 6);
+                var formatted = digits;
+                if (digits.length > 4) {
+                    formatted = digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
+                } else if (digits.length > 2) {
+                    formatted = digits.slice(0, 2) + '/' + digits.slice(2);
+                }
+                birthInput.value = formatted;
+            });
+        }
         showStep(<?php echo (int)$reg_start_step; ?>);
         <?php if ($highlight_email): ?>
         setEmailError(<?php echo json_encode($error_message); ?>);

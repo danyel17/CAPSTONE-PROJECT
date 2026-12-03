@@ -69,6 +69,16 @@ if ($admin_name === '') {
     $admin_name = $_SESSION['full_name'] ?? 'Admin';
 }
 
+function adminEnsureReviewedByNameColumn($conn): void {
+    if (!$conn) {
+        return;
+    }
+    $check = $conn->query("SHOW COLUMNS FROM vendors LIKE 'reviewed_by_name'");
+    if ($check && $check->num_rows === 0) {
+        $conn->query("ALTER TABLE vendors ADD COLUMN reviewed_by_name VARCHAR(255) NULL");
+    }
+}
+
 // Handle GET requests for loading slot map
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action']) && $_GET['action'] === 'load_slot_map') {
     require_once 'config.php';
@@ -821,12 +831,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 
                 // 1. Update the vendor status - BULLETPROOF: Set status AND permanent flags
                 // Set is_reviewed=1 and review_status='approved' - these CANNOT be reset
+                adminEnsureReviewedByNameColumn($conn);
                 $update_stmt = $conn->prepare("UPDATE vendors SET 
                     status = 'approved',
                     review_status = 'approved',
                     is_reviewed = 1,
                     reviewed_date = NOW(),
                     reviewed_by = ?,
+                    reviewed_by_name = ?,
                     admin_notes = ?
                     WHERE vendor_id = ?");
                 if (!$update_stmt) {
@@ -838,10 +850,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
                 
-                $update_stmt->bind_param("isi", $admin_id, $notes, $vendor_id);
+                $update_stmt->bind_param("issi", $admin_id, $admin_name, $notes, $vendor_id);
                 
                 // CRITICAL: Also run a direct SQL update to ensure it sticks (bypasses any conditions)
-                $conn->query("UPDATE vendors SET status = 'approved', review_status = 'approved', is_reviewed = 1, reviewed_date = NOW(), reviewed_by = $admin_id WHERE vendor_id = $vendor_id");
+                $released_sql = $conn->real_escape_string($admin_name);
+                $conn->query("UPDATE vendors SET status = 'approved', review_status = 'approved', is_reviewed = 1, reviewed_date = NOW(), reviewed_by = $admin_id, reviewed_by_name = '$released_sql' WHERE vendor_id = $vendor_id");
                 
                 if (!$update_stmt->execute()) {
                     $update_stmt->close();
@@ -3630,6 +3643,11 @@ $recent_applications_query = "
     SELECT v.*, 
            COALESCE(u.email, '') as email, 
            COALESCE(u.full_name, 'Unknown User') as user_name,
+           COALESCE(u.phone_number, '') as user_phone,
+           COALESCE(u.gender, '') as user_gender,
+           COALESCE(u.age, '') as user_age,
+           COALESCE(u.birthdate, '') as user_birthdate,
+           COALESCE(u.residential_address, '') as user_address,
            CASE 
                WHEN v.status = 'pending' THEN 'pending'
                WHEN v.status IN ('approved', 'incomplete') THEN v.status
@@ -3696,6 +3714,36 @@ function adminRecordsDisplayName(string $fullName): string {
     return $surname . ', ' . implode(' ', $parts) . $suffix;
 }
 
+function adminFormatBirthdate($value): string {
+    $value = trim((string) $value);
+    if ($value === '' || str_starts_with($value, '0000-00-00')) {
+        return '';
+    }
+    $ts = strtotime($value);
+    if ($ts === false) {
+        return '';
+    }
+    return date('m/d/y', $ts);
+}
+
+function adminAgeFromBirthdate($birthdate, $storedAge = 0): string {
+    $value = trim((string) $birthdate);
+    if ($value !== '' && !str_starts_with($value, '0000-00-00')) {
+        $ts = strtotime($value);
+        if ($ts !== false) {
+            $years = (int) date('Y') - (int) date('Y', $ts);
+            if ((int) date('md') < (int) date('md', $ts)) {
+                $years--;
+            }
+            if ($years > 0 && $years < 130) {
+                return (string) $years;
+            }
+        }
+    }
+    $age = (int) $storedAge;
+    return $age > 0 ? (string) $age : '';
+}
+
 function adminEnsureUserProfileColumns($conn): void {
     if (!$conn) {
         return;
@@ -3703,6 +3751,7 @@ function adminEnsureUserProfileColumns($conn): void {
     $cols = [
         'gender' => "ALTER TABLE users ADD COLUMN gender VARCHAR(20) NULL",
         'age' => "ALTER TABLE users ADD COLUMN age INT NULL",
+        'birthdate' => "ALTER TABLE users ADD COLUMN birthdate DATE NULL",
         'residential_address' => "ALTER TABLE users ADD COLUMN residential_address VARCHAR(255) NULL",
     ];
     foreach ($cols as $name => $sql) {
@@ -3747,7 +3796,7 @@ $all_records = [];
 try {
     adminEnsureUserProfileColumns($conn);
     // First, get all users with simplest query (profile fields come from registration)
-    $simple_users_result = $conn->query("SELECT user_id, email, full_name, phone_number, gender, age, residential_address, created_at, status, last_login FROM users");
+    $simple_users_result = $conn->query("SELECT user_id, email, full_name, phone_number, gender, birthdate, residential_address, created_at, status, last_login FROM users");
     if ($simple_users_result) {
         while ($row = $simple_users_result->fetch_assoc()) {
             // Add defaults for missing fields
@@ -3755,7 +3804,7 @@ try {
             $row['email'] = $row['email'] ?? '';
             $row['phone_number'] = $row['phone_number'] ?? '';
             $row['gender'] = $row['gender'] ?? '';
-            $row['age'] = $row['age'] ?? '';
+            $row['birthdate'] = adminFormatBirthdate($row['birthdate'] ?? '');
             $row['residential_address'] = $row['residential_address'] ?? '';
             $row['member_since'] = $row['created_at'] ?? date('Y-m-d H:i:s');
             $row['user_status'] = $row['status'] ?? 'active';
@@ -3778,7 +3827,7 @@ error_log("✓✓✓ Records loaded: " . count($all_records) . " out of " . $rec
 if (empty($all_records) && $records_total > 0) {
     error_log("⚠ WARNING: all_records is empty but database has " . $records_total . " users, attempting fallback query...");
     adminEnsureUserProfileColumns($conn);
-    $fallback_result = $conn->query("SELECT user_id, email, full_name, phone_number, gender, age, residential_address, created_at, status FROM users ORDER BY user_id DESC");
+    $fallback_result = $conn->query("SELECT user_id, email, full_name, phone_number, gender, birthdate, residential_address, created_at, status FROM users ORDER BY user_id DESC");
     if ($fallback_result) {
         $all_records = [];
         while ($row = $fallback_result->fetch_assoc()) {
@@ -3786,7 +3835,7 @@ if (empty($all_records) && $records_total > 0) {
             $row['email'] = $row['email'] ?? '';
             $row['phone_number'] = $row['phone_number'] ?? '';
             $row['gender'] = $row['gender'] ?? '';
-            $row['age'] = $row['age'] ?? '';
+            $row['birthdate'] = adminFormatBirthdate($row['birthdate'] ?? '');
             $row['residential_address'] = $row['residential_address'] ?? '';
             $row['member_since'] = $row['created_at'] ?? date('Y-m-d H:i:s');
             $row['user_status'] = $row['status'] ?? 'active';
@@ -4322,6 +4371,7 @@ $conn->query("
 error_log("✓✓✓ FINAL SQL FIX: Ran absolute fixes before closing connection");
 
 // --- LOAD VENDOR APPLICATIONS (must run after all status-sync queries above) ---
+adminEnsureReviewedByNameColumn($conn);
 $recent_applications = [];
 try {
     $load_result = $conn->query($recent_applications_query);
@@ -4359,22 +4409,75 @@ $report_sections = [
     'Eateries and Cooked Food Section',
     'Service Section',
 ];
+$report_paid_at = [];
+$paid_res = $conn->query("SELECT user_id, reviewed_at FROM receipts WHERE status = 'approved' AND reviewed_at IS NOT NULL ORDER BY reviewed_at DESC, id DESC");
+if ($paid_res) {
+    while ($paid_row = $paid_res->fetch_assoc()) {
+        $paid_uid = (int) ($paid_row['user_id'] ?? 0);
+        if ($paid_uid > 0 && !isset($report_paid_at[$paid_uid])) {
+            $report_paid_at[$paid_uid] = (string) ($paid_row['reviewed_at'] ?? '');
+        }
+    }
+}
+$approver_full_names = [];
+$approver_name_res = $conn->query("SELECT user_id, full_name FROM users WHERE full_name IS NOT NULL AND full_name <> ''");
+if ($approver_name_res) {
+    while ($approver_row = $approver_name_res->fetch_assoc()) {
+        $approver_full_names[(int) ($approver_row['user_id'] ?? 0)] = trim((string) ($approver_row['full_name'] ?? ''));
+    }
+}
+$approver_by_vendor = [];
+$slot_name_res = $conn->query("SELECT holder_vendor_id, holder_name FROM market_slots WHERE block_name = 'SITE MAP' AND holder_vendor_id IS NOT NULL AND holder_name IS NOT NULL AND holder_name <> ''");
+if ($slot_name_res) {
+    while ($slot_row = $slot_name_res->fetch_assoc()) {
+        $slot_vendor_id = (int) ($slot_row['holder_vendor_id'] ?? 0);
+        if ($slot_vendor_id > 0 && !isset($approver_by_vendor[$slot_vendor_id])) {
+            $approver_by_vendor[$slot_vendor_id] = trim((string) ($slot_row['holder_name'] ?? ''));
+        }
+    }
+}
 $reports_apps = [];
 foreach ($recent_applications as $ra) {
     $status = strtolower((string)($ra['display_status'] ?? $ra['status'] ?? 'pending'));
     if (!in_array($status, ['approved', 'pending', 'incomplete'], true)) {
-        $status = 'pending';
+        continue;
     }
     $type = strtolower((string)($ra['application_type'] ?? 'new'));
     $type = ($type === 'renewal') ? 'renewal' : 'new';
     $raw_date = (string)($ra['submitted_date'] ?? '');
     $ts = $raw_date !== '' ? strtotime($raw_date) : false;
+    $full_name = trim((string) ($ra['user_name'] ?? ''));
+    if (strcasecmp($full_name, 'Unknown User') === 0) {
+        $full_name = '';
+    }
     $reports_apps[] = [
-        'name'    => (string)($ra['vendor_name'] ?? $ra['user_name'] ?? 'Unknown'),
-        'type'    => $type,
-        'status'  => $status,
-        'section' => (string)($ra['section'] ?? ''),
-        'date'    => $ts ? date('Y-m-d', $ts) : '',
+        'vendorId' => (int) ($ra['vendor_id'] ?? 0),
+        'name'     => (string)($ra['vendor_name'] ?? $ra['user_name'] ?? 'Unknown'),
+        'fullName' => $full_name,
+        'type'     => $type,
+        'status'   => $status,
+        'section'  => (string)($ra['section'] ?? ''),
+        'stallNo'  => ((int) ($ra['stall_number'] ?? 0)) > 0 ? (string) (int) $ra['stall_number'] : '',
+        'stallType'=> (string) ($ra['block'] ?? ''),
+        'birthdate'=> adminFormatBirthdate($ra['user_birthdate'] ?? ''),
+        'age'      => adminAgeFromBirthdate($ra['user_birthdate'] ?? '', $ra['user_age'] ?? 0),
+        'gender'   => trim((string) ($ra['user_gender'] ?? '')),
+        'address'  => trim((string) ($ra['user_address'] ?? '')),
+        'contact'  => trim((string) ($ra['user_phone'] ?? '')),
+        'date'     => $ts ? date('Y-m-d', $ts) : '',
+        'paidAt'   => $report_paid_at[(int) ($ra['user_id'] ?? 0)] ?? '',
+        'releasedBy' => (function () use ($ra, $approver_by_vendor, $approver_full_names) {
+            $name = trim((string) ($ra['reviewed_by_name'] ?? ''));
+            if ($name !== '') {
+                return $name;
+            }
+            $vendor_name = trim((string) ($ra['vendor_name'] ?? ''));
+            $slot_name = trim((string) ($approver_by_vendor[(int) ($ra['vendor_id'] ?? 0)] ?? ''));
+            if ($slot_name !== '' && strcasecmp($slot_name, $vendor_name) !== 0) {
+                return $slot_name;
+            }
+            return trim((string) ($approver_full_names[(int) ($ra['reviewed_by'] ?? 0)] ?? ''));
+        })(),
     ];
 }
 
@@ -11103,7 +11206,7 @@ console.log('Check console for errors and network requests');
                 <div class="drawer-field"><strong>Email</strong><span><?php echo $de; ?></span></div>
                 <div class="drawer-field"><strong>Phone</strong><span><?php echo htmlspecialchars($rec_d['phone_number'] ?? 'N/A'); ?></span></div>
                 <div class="drawer-field"><strong>Gender</strong><span><?php echo !empty($rec_d['gender']) ? htmlspecialchars($rec_d['gender']) : 'N/A'; ?></span></div>
-                <div class="drawer-field"><strong>Age</strong><span><?php echo !empty($rec_d['age']) ? htmlspecialchars((string)$rec_d['age']) : 'N/A'; ?></span></div>
+                <div class="drawer-field"><strong>Birthdate</strong><span><?php echo !empty($rec_d['birthdate']) ? htmlspecialchars($rec_d['birthdate']) : 'N/A'; ?></span></div>
                 <div class="drawer-field"><strong>Residential Address</strong><span><?php echo !empty($rec_d['residential_address']) ? htmlspecialchars($rec_d['residential_address']) : 'N/A'; ?></span></div>
                 <div class="drawer-field"><strong>Member Since</strong><span><?php echo $rec_d['member_since'] ? date('M d, Y', strtotime($rec_d['member_since'])) : 'N/A'; ?></span></div>
               </div>
@@ -11155,8 +11258,8 @@ console.log('Check console for errors and network requests');
                   <span><?php echo !empty($record['gender']) ? htmlspecialchars($record['gender']) : 'N/A'; ?></span>
                 </div>
                 <div class="user-info-item">
-                  <strong>Age</strong>
-                  <span><?php echo !empty($record['age']) ? htmlspecialchars((string)$record['age']) : 'N/A'; ?></span>
+                  <strong>Birthdate</strong>
+                  <span><?php echo !empty($record['birthdate']) ? htmlspecialchars($record['birthdate']) : 'N/A'; ?></span>
                 </div>
                 <div class="user-info-item">
                   <strong>Residential Address</strong>
@@ -11681,6 +11784,8 @@ console.log('Check console for errors and network requests');
         <script>
           window.REPORTS_DATA = <?php echo json_encode($reports_apps, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
           window.REPORTS_SECTIONS = <?php echo json_encode($report_sections, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+          window.REPORTS_FEES = <?php echo json_encode(['new' => (int) ($admin_fee_new['price'] ?? 250), 'renewal' => (int) ($admin_fee_renewal['price'] ?? 215)], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+          window.REPORTS_ADMIN_NAME = <?php echo json_encode((string) $admin_name, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
         </script>
       </div>
       
@@ -13334,8 +13439,8 @@ console.log('Check console for errors and network requests');
           <label for="rejectionReason">Incomplete Reason (Required):</label>
           <select id="rejectionReason" name="rejection_reason" required style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 5px;">
             <option value="">Select a reason...</option>
-            <option value="Incomplete Documentation">Incomplete Documents</option>
-            <option value="Invalid Business License">Invalid Documents</option
+            <option value="Incomplete Documents">Incomplete Documents</option>
+            <option value="Invalid Documents">Invalid Documents</option>
             <option value="Incorrect Information">Incorrect Information</option>
             <option value="Policy Violation">Policy Violation</option>
             <option value="Other">Other</option>
@@ -13995,6 +14100,656 @@ console.log('Check console for errors and network requests');
       doc.line((pageW - width) / 2, y + 1.1, (pageW + width) / 2, y + 1.1);
     }
 
+    function loadClearanceImage(src) {
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () { resolve(img); };
+        img.onerror = function () { resolve(null); };
+        img.src = src;
+      });
+    }
+
+    function imageToPng(img) {
+      if (!img) return '';
+      var canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      return canvas.toDataURL('image/png');
+    }
+
+    function buildYearMark(palengke, year) {
+      var canvas = document.createElement('canvas');
+      canvas.width = 900;
+      canvas.height = 280;
+      var ctx = canvas.getContext('2d');
+      var label = String(year);
+      var fontSize = 176;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.font = '900 ' + fontSize + 'px Arial, sans-serif';
+      while (ctx.measureText(label).width > 760 && fontSize > 120) {
+        fontSize -= 6;
+        ctx.font = '900 ' + fontSize + 'px Arial, sans-serif';
+      }
+      ctx.lineWidth = 18;
+      ctx.strokeStyle = '#102a63';
+      ctx.strokeText(label, 450, 148);
+      var mask = document.createElement('canvas');
+      mask.width = 900;
+      mask.height = 280;
+      var mctx = mask.getContext('2d');
+      mctx.font = ctx.font;
+      mctx.textAlign = 'center';
+      mctx.textBaseline = 'middle';
+      mctx.fillStyle = '#000';
+      mctx.fillText(label, 450, 148);
+      var photo = document.createElement('canvas');
+      photo.width = 900;
+      photo.height = 280;
+      var pctx = photo.getContext('2d');
+      if (palengke) pctx.drawImage(palengke, 0, 0, 900, 280);
+      else {
+        pctx.fillStyle = '#f39c12';
+        pctx.fillRect(0, 0, 900, 280);
+      }
+      pctx.globalCompositeOperation = 'destination-in';
+      pctx.drawImage(mask, 0, 0);
+      ctx.drawImage(photo, 0, 0);
+      return canvas.toDataURL('image/png');
+    }
+
+    function recolorSealRingText(img) {
+      if (!img) return null;
+      var canvas = document.createElement('canvas');
+      var w = img.naturalWidth || img.width;
+      var h = img.naturalHeight || img.height;
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      var image = ctx.getImageData(0, 0, w, h);
+      var px = image.data;
+      var scale = w / 1024;
+      var cx = ((86 + 908) / 2) * scale;
+      var cy = ((95 + 921) / 2) * (h / 1024);
+      var radius = ((908 - 86) / 2) * scale;
+      var inner = radius * 0.72;
+      var outer = radius * 0.99;
+      var y, x, p, r, g, b, max, min, rad, lum;
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          rad = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+          if (rad <= inner || rad >= outer) continue;
+          p = (y * w + x) * 4;
+          r = px[p];
+          g = px[p + 1];
+          b = px[p + 2];
+          if (px[p + 3] < 160) {
+            px[p] = px[p + 1] = px[p + 2] = 0;
+            px[p + 3] = 255;
+            continue;
+          }
+          max = Math.max(r, g, b);
+          min = Math.min(r, g, b);
+          if (max - min >= 40) continue;
+          lum = (r + g + b) / 3;
+          var ink = lum < 190 ? 0 : 255;
+          px[p] = px[p + 1] = px[p + 2] = ink;
+          px[p + 3] = 255;
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    }
+
+    function recolorDivisionArtwork(img) {
+      if (!img) return null;
+      var canvas = document.createElement('canvas');
+      var w = img.naturalWidth || img.width;
+      var h = img.naturalHeight || img.height;
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      var image = ctx.getImageData(0, 0, w, h);
+      var px = image.data;
+      var i, r, g, b;
+      for (i = 0; i < px.length; i += 4) {
+        if (px[i + 3] === 0) continue;
+        r = px[i];
+        g = px[i + 1];
+        b = px[i + 2];
+        var navy = (b > r + 12) && (b > g) && (b > 40) && (r < 110);
+        if (!navy) {
+          px[i] = px[i + 1] = px[i + 2] = 255;
+        }
+      }
+      var sx = w / 500;
+      var sy = h / 500;
+      var cx = 251.1 * sx;
+      var cy = 259.0 * sy;
+      var radius = 250 * ((sx + sy) / 2);
+      var y, x, p, rad;
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          rad = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+          if (rad < radius * 0.70 || rad > radius * 0.98) continue;
+          p = (y * w + x) * 4;
+          if (px[p + 3] < 160) {
+            px[p] = px[p + 1] = px[p + 2] = 255;
+            px[p + 3] = 255;
+          }
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    }
+
+    function buildClearanceHeader(seal, division, maogmang, yearImg) {
+      var w = 2480;
+      var h = 560;
+      var canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f5a623';
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.moveTo(0, 470);
+      ctx.bezierCurveTo(520, 370, 980, 540, 1500, 420);
+      ctx.bezierCurveTo(1900, 320, 2160, 360, w, 270);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = '#1d4ed8';
+      ctx.lineWidth = 38;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-20, 452);
+      ctx.bezierCurveTo(520, 352, 980, 522, 1500, 402);
+      ctx.bezierCurveTo(1900, 302, 2160, 342, w + 20, 252);
+      ctx.stroke();
+      var logoSize = 176;
+      var divX = 236;
+      var divY = 22;
+      var divisionMark = recolorDivisionArtwork(division);
+      var sealMark = recolorSealRingText(seal);
+      if (divisionMark) ctx.drawImage(divisionMark, divX, divY, logoSize, logoSize);
+      var disk = logoSize * (496 / 500);
+      var sealDraw = disk * (1024 / 822);
+      var sealX = 8;
+      var sealY = divY + logoSize * (4 / 500) - sealDraw * (95 / 1024);
+      var sealCx = sealX + sealDraw * ((86 + 908) / 2) / 1024;
+      var sealCy = sealY + sealDraw * ((95 + 921) / 2) / 1024;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(sealCx, sealCy, disk / 2, 0, Math.PI * 2);
+      ctx.fill();
+      if (sealMark) ctx.drawImage(sealMark, sealX, sealY, sealDraw, sealDraw);
+      if (maogmang) {
+        var wordH = 86;
+        var maoW = wordH * (326 / 48);
+        var daetW = wordH * (382 / 117);
+        var wordY = 214;
+        var wordX = 16;
+        ctx.drawImage(maogmang, 48, 27, 326, 48, wordX, wordY, maoW, wordH);
+        ctx.drawImage(maogmang, 17, 86, 382, 117, wordX + maoW + 14, wordY, daetW, wordH);
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#111111';
+      ctx.font = 'bold 34px Times New Roman, Times, serif';
+      ctx.fillText('REPUBLIC OF THE PHILIPPINES', 1320, 62);
+      ctx.fillText('PROVINCE OF CAMARINES NORTE', 1320, 104);
+      ctx.fillText('MUNICIPALITY OF DAET', 1320, 146);
+      ctx.font = 'italic bold 64px Times New Roman, Times, serif';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.strokeText('MARKET DIVISION', 1320, 220);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('MARKET DIVISION', 1320, 220);
+      ctx.font = 'bold 32px Times New Roman, Times, serif';
+      ctx.fillStyle = '#111111';
+      ctx.fillText('J. Lukban Street, Daet, Camarines Norte', 1320, 262);
+      if (yearImg) ctx.drawImage(yearImg, w - 640, 18, 580, 180);
+      return canvas.toDataURL('image/png');
+    }
+
+    function loadClearanceArt() {
+      return Promise.all([
+        loadClearanceImage('assets/imgs/bayan-ng-daet.png'),
+        loadClearanceImage('assets/imgs/market-division-logo.png'),
+        loadClearanceImage('assets/imgs/maogmang-daet.png'),
+        loadClearanceImage('assets/imgs/palengke.jpg'),
+        loadClearanceImage('assets/imgs/market-admin-signature.png')
+      ]).then(function (imgs) {
+        var divisionImg = imgs[1];
+        var divisionReady = Promise.resolve(divisionImg);
+        if (divisionImg) {
+          try {
+            divisionReady = loadClearanceImage(clearLogoBackground(divisionImg));
+          } catch (err) {
+            divisionReady = Promise.resolve(divisionImg);
+          }
+        }
+        return divisionReady.then(function (division) {
+          var year = new Date().getFullYear();
+          return loadClearanceImage(buildYearMark(imgs[3], year)).then(function (yearImg) {
+            var signatureImg = imgs[4];
+            return {
+              header: buildClearanceHeader(imgs[0], division || divisionImg, imgs[2], yearImg),
+              signature: imageToPng(signatureImg),
+              signatureRatio: (signatureImg && signatureImg.naturalWidth) ? (signatureImg.naturalHeight / signatureImg.naturalWidth) : (388 / 734)
+            };
+          });
+        });
+      });
+    }
+
+    function drawPermitBox(doc, label, x, baseline, filled) {
+      doc.setFont('times', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(0, 0, 0);
+      doc.text(label, x, baseline);
+      var box = 3.3;
+      var bx = x + doc.getTextWidth(label) + 1.3;
+      var by = baseline - 2.6;
+      doc.setDrawColor(0, 0, 0);
+      doc.setLineWidth(0.35);
+      if (filled) {
+        doc.setFillColor(0, 0, 0);
+        doc.rect(bx, by, box, box, 'F');
+      } else {
+        doc.setFillColor(255, 255, 255);
+        doc.rect(bx, by, box, box, 'S');
+      }
+      return bx + box;
+    }
+
+    function clearancePaidStamp(value) {
+      var raw = String(value || '').trim();
+      if (!raw) return '00/00/00 00:00 PM';
+      var d = new Date(raw.replace(' ', 'T'));
+      if (isNaN(d.getTime())) return '00/00/00 00:00 PM';
+      var hour = d.getHours();
+      var ampm = hour >= 12 ? 'PM' : 'AM';
+      var h12 = hour % 12;
+      if (h12 === 0) h12 = 12;
+      return pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + '/' + String(d.getFullYear()).slice(-2) + ' ' + pad(h12) + ':' + pad(d.getMinutes()) + ' ' + ampm;
+    }
+
+    function clearanceAmount(type) {
+      var fees = window.REPORTS_FEES || {};
+      var price = type === 'renewal' ? fees.renewal : fees.new;
+      var amount = Number(price);
+      if (!isFinite(amount)) amount = type === 'renewal' ? 215 : 250;
+      return amount.toFixed(2);
+    }
+
+    function clearancePesoMark() {
+      if (clearancePesoMark.cache) return clearancePesoMark.cache;
+      var canvas = document.createElement('canvas');
+      var size = 160;
+      canvas.width = size;
+      canvas.height = size;
+      var ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 120px "Times New Roman", Times, serif';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('\u20B1', 6, 128);
+      var pixels = ctx.getImageData(0, 0, size, size).data;
+      var minX = size;
+      var minY = size;
+      var maxX = 0;
+      var maxY = 0;
+      var py, px, alpha;
+      for (py = 0; py < size; py++) {
+        for (px = 0; px < size; px++) {
+          alpha = pixels[(py * size + px) * 4 + 3];
+          if (alpha < 16) continue;
+          if (px < minX) minX = px;
+          if (py < minY) minY = py;
+          if (px > maxX) maxX = px;
+          if (py > maxY) maxY = py;
+        }
+      }
+      var markW = Math.max(1, maxX - minX + 1);
+      var markH = Math.max(1, maxY - minY + 1);
+      var cut = document.createElement('canvas');
+      cut.width = markW;
+      cut.height = markH;
+      cut.getContext('2d').drawImage(canvas, minX, minY, markW, markH, 0, 0, markW, markH);
+      clearancePesoMark.cache = { url: cut.toDataURL('image/png'), w: markW, h: markH };
+      return clearancePesoMark.cache;
+    }
+
+    function controlNumberFromDate(iso) {
+      var parts = String(iso || '').slice(0, 10).split('-');
+      var letters = ['J', 'F', 'M', 'A', 'Ma', 'J', 'Ju', 'Au', 'S', 'O', 'N', 'D'];
+      if (parts.length < 3 || parts[0].length !== 4) return 'J-0000-00';
+      var month = parseInt(parts[1], 10);
+      var day = parseInt(parts[2], 10);
+      var letter = letters[month - 1] || 'J';
+      if (!day) return letter + '-' + parts[0] + '-00';
+      return letter + '-' + parts[0] + '-' + pad(day);
+    }
+
+    function paintOrangeBar(doc, x, y, w, h) {
+      doc.setFillColor(245, 166, 35);
+      doc.rect(x, y - h + 1.3, w, h, 'F');
+    }
+
+    function drawMarketClearance(doc, row, art) {
+      var pageW = doc.internal.pageSize.getWidth();
+      var left = 12;
+      var right = pageW - 12;
+      var width = right - left;
+      var isRenew = row.type === 'renewal';
+      var y = 2;
+      if (art && art.header) {
+        try { doc.addImage(art.header, 'PNG', 0, 0, pageW, 47); } catch (err) {}
+      }
+      y = 52;
+      doc.setTextColor(0, 0, 0);
+      doc.setFont('times', 'bold');
+      doc.setFontSize(16);
+      doc.text('MARKET CLEARANCE', pageW / 2, y, { align: 'center' });
+      var titleW = doc.getTextWidth('MARKET CLEARANCE');
+      doc.setLineWidth(0.45);
+      doc.line((pageW - titleW) / 2, y + 1.2, (pageW + titleW) / 2, y + 1.2);
+
+      y = 59;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9);
+      var controlText = 'CONTROL NO.: ' + controlNumberFromDate(row.date);
+      var controlW = doc.getTextWidth(controlText) + 3;
+      paintOrangeBar(doc, left, y, controlW, 5.2);
+      doc.text(controlText, left + 1.4, y);
+
+      y += 5.4;
+      doc.text('BUSINESS PERMIT:', left, y);
+      var choiceX = left + doc.getTextWidth('BUSINESS PERMIT:') + 2.4;
+      choiceX = drawPermitBox(doc, 'NEW', choiceX, y, !isRenew) + 5;
+      drawPermitBox(doc, 'RENEW', choiceX, y, isRenew);
+
+      y += 5.2;
+      doc.setFontSize(9);
+      doc.text('APPLICANT BASIC INFORMATION', left, y);
+      y += 4.2;
+      doc.text('STALL NO.:', left, y);
+      doc.text('SECTION:', left + 56, y);
+      doc.text('TYPE:', left + 136, y);
+      function writeFitted(text, x, baseline, maxW) {
+        var value = String(text || '').trim();
+        if (!value) return;
+        doc.setFont('times', 'normal');
+        var size = 8;
+        doc.setFontSize(size);
+        while (size > 5 && doc.getTextWidth(value) > maxW) {
+          size -= 0.3;
+          doc.setFontSize(size);
+        }
+        doc.text(value, x, baseline);
+      }
+      writeFitted(row.stallNo, left + 23, y, 28);
+      writeFitted(row.section, left + 77, y, 54);
+      writeFitted(isRenew ? 'Renewal' : 'New Application', left + 151, y, right - (left + 152));
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9);
+
+      y += 6;
+      doc.setFontSize(7.5);
+      doc.text("APPLICANT'S NAME", left, y);
+      doc.text('BIRTHDATE', left + 46, y);
+      doc.text('AGE', left + 70, y);
+      doc.text('GENDER', left + 82, y);
+      doc.text('RESIDENTIAL ADDRESS', left + 102, y);
+      doc.text('CONTACT', left + 158, y);
+      y += 2.8;
+      doc.setFont('times', 'normal');
+      doc.setFontSize(6);
+      doc.text('(MM/DD/YY)', left + 46, y);
+      doc.setFont('times', 'bold');
+      doc.setFontSize(7.5);
+      doc.text('INFORMATION', left + 158, y);
+      y += 4.2;
+      writeFitted(row.fullName, left, y, 44);
+      writeFitted(row.birthdate, left + 46, y, 22);
+      writeFitted(row.age, left + 70, y, 10);
+      writeFitted(row.gender, left + 82, y, 18);
+      writeFitted(row.address, left + 102, y, 54);
+      writeFitted(row.contact, left + 158, y, right - (left + 158));
+      y += 3.6;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9);
+
+      function orangeLabel(label) {
+        y += 6.2;
+        doc.setFont('times', 'bold');
+        doc.setFontSize(9);
+        paintOrangeBar(doc, left, y, width, 5.4);
+        doc.text(label, left + 1.4, y);
+      }
+      orangeLabel('STALLHOLDER');
+      orangeLabel('BUSINESS OPERATOR');
+      orangeLabel('AUTHORIZED REPRESENTATIVE');
+
+      y += 6;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(10);
+      doc.text('INSPECTION DETAILS', left, y);
+      y += 5;
+      doc.setFont('times', 'normal');
+      doc.setFontSize(9);
+      doc.text('DATE OF INSPECTION:', left, y);
+      doc.setFont('times', 'bold');
+      doc.text('00/00/0000', left + 40, y);
+      doc.setFont('times', 'normal');
+      doc.text('INSPECTED BY:', left + 72, y);
+      doc.setFont('times', 'bold');
+      doc.text('MARICAR M. ZANTUA', left + 102, y);
+
+      y += 6;
+      var colCond = left + 72;
+      var colRem = left + 100;
+      var reqW = 68;
+      var remW = right - colRem;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9);
+      doc.text('REQUIREMENTS', left + 16, y, { align: 'center' });
+      doc.text('CURRENT', colCond + 12, y, { align: 'center' });
+      doc.text('REMARKS', colRem + 28, y, { align: 'center' });
+      y += 3.4;
+      doc.text('CONDITION', colCond + 12, y, { align: 'center' });
+      y += 4;
+
+      var condition = isRenew ? 'RENEW' : 'NEW';
+      function drawPlainRow(req, cond, rem) {
+        doc.setFont('times', 'normal');
+        doc.setFontSize(8);
+        var reqLines = doc.splitTextToSize(req, reqW);
+        var remLines = rem ? doc.splitTextToSize(rem, remW) : [];
+        var rowH = Math.max(reqLines.length, remLines.length, 1) * 3.05 + 1.15;
+        doc.text(reqLines, left, y);
+        doc.text(cond, colCond + 12, y, { align: 'center' });
+        if (remLines.length) doc.text(remLines, colRem, y);
+        y += rowH;
+      }
+      doc.setFont('times', 'normal');
+      doc.setFontSize(8);
+      var req1 = doc.splitTextToSize('1. No arrearages from previous year.', reqW);
+      doc.text(req1, left, y);
+      doc.text(condition, colCond + 12, y, { align: 'center' });
+      doc.text('2025 Business Permit No.: ', colRem, y);
+      var permitLabelW = doc.getTextWidth('2025 Business Permit No.: ');
+      doc.setFont('times', 'bold');
+      doc.text('NO RECORD', colRem + permitLabelW, y);
+      doc.setFont('times', 'normal');
+      var garbage = doc.splitTextToSize('2026 Business Name:\nThree (3) garbage receptacles (residual, recyclable and biodegradable) with cover and labels located inside stall premises and to be put out only when garbage collector is present; uncollected garbage must stay inside stall for the next schedule of collection.', remW);
+      var garbageTop = y + 3.2;
+      doc.text(garbage, colRem, garbageTop);
+      var garbageEnd = garbageTop + (garbage.length * 3.15);
+      y += Math.max(req1.length * 3.3, 4) + 1.2;
+      drawPlainRow('2. Stall is in good sanitary condition and complies with Market Ecological Solid Waste Management System.', 'PASSED', '');
+      if (y < garbageEnd + 1.8) y = garbageEnd + 1.8;
+      drawPlainRow('3. Stall has no illegal vertical and horizontal extensions.', 'PASSED', 'Must promote wide passageway for one-meter social distancing');
+      drawPlainRow('4. Stall has no illegal constructed structures.', 'PASSED', 'Stall repair and improvements are permitted.');
+      drawPlainRow('5. Stall is not rented.', 'PASSED', 'Contract of Sublease: ( ) Attached\n( ) To Follow: Within 3 Working Days');
+      drawPlainRow('6. Type of business appropriate at the section', 'PASSED', '( ) Non-Conforming;');
+
+      y += 3;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(7);
+      var note = "NOTE: Failure to comply with provisions on Market Code of Daet within the validity period, this MARKET CLEARANCE WILL BE REVOKED and VIOLATOR'S WILL BE PENALIZED in accordance with the penal provisions stated in The Revised Market Code of 2017.";
+      var noteLines = doc.splitTextToSize(note, width);
+      doc.text(noteLines, left, y, { lineHeightFactor: 1.25 });
+      y += noteLines.length * 3.4 + 4;
+
+      var mid = left + 118;
+      var conformTop = y;
+      var dohTitle = 'DOH MINIMUM PUBLIC HEALTH STANDARDS';
+      doc.setFont('times', 'bold');
+      doc.setFontSize(8);
+      doc.text(dohTitle, left, y);
+      var dohW = doc.getTextWidth(dohTitle);
+      doc.setLineWidth(0.3);
+      doc.line(left, y + 0.8, left + dohW, y + 0.8);
+      y += 3.2;
+      doc.setFont('times', 'normal');
+      doc.setFontSize(7);
+      doc.text('(NEW NORMAL)', left + 18, y);
+      var dohLines = [
+        ['A-', ' lways wear face mask properly at all times if immunocompromised or sick'],
+        ['In B-', 'etween gaps or maintain personal space'],
+        ['C-', 'lean hands frequently for 20min using clean water and soap at Market Handwashing Kiosks or Hand Sanitizer or Alcohol'],
+        ['D-', 'o not go to work if with cough and colds or flu'],
+        ['E-', 'xamine personnel and stall cleanliness and sanitation practices at all times'],
+        ['F-', 'ollow DOH Minimum Public Health Standards religiously for your own safety and of others']
+      ];
+      dohLines.forEach(function (pair) {
+        y += 3.3;
+        doc.setFont('times', 'bold');
+        doc.setFontSize(7.2);
+        doc.text(pair[0], left, y);
+        var leadW = doc.getTextWidth(pair[0]);
+        doc.setFont('times', 'normal');
+        var rest = doc.splitTextToSize(pair[1], right - (left + leadW) - 2);
+        doc.text(rest[0], left + leadW, y);
+        for (var ri = 1; ri < rest.length; ri++) {
+          y += 2.8;
+          doc.text(rest[ri], left, y);
+        }
+      });
+
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9);
+      doc.text('CONFORMED BY:', mid, conformTop);
+
+      y += 5;
+      var estabTitle = 'ESTABLISHMENTS OPERATION REQUIREMENTS';
+      doc.setFont('times', 'bold');
+      doc.setFontSize(8);
+      var estabTitleW = doc.getTextWidth(estabTitle);
+      var estabX = left + 8;
+      doc.text(estabTitle, estabX, y);
+      doc.line(estabX, y + 0.8, estabX + estabTitleW, y + 0.8);
+      y += 3.4;
+      doc.setFont('times', 'normal');
+      doc.setFontSize(7);
+      var estab = doc.splitTextToSize('Valid Business Permit, Proper Segregation and Wastes Management of Stalls, Regular Disinfection & Sanitation of Stalls, No Extension Policy, & No Segregation No Collection Policy, No to Plastics Policy, No Smoking Policy, Paleng QR Ph Compliance', 112);
+      estab.forEach(function (line) {
+        doc.text(line, left + 56, y, { align: 'center' });
+        y += 2.9;
+      });
+      y += 1.6;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(8);
+      doc.text('_REMINDER FROM MARKET MANAGEMENT_', left + 56, y, { align: 'center' });
+
+      var signTop = y + 4;
+      var signW = right - mid;
+      var signRatio = (art && art.signatureRatio) ? art.signatureRatio : (388 / 734);
+      var signH = signW * signRatio;
+      if (art && art.signature) {
+        try { doc.addImage(art.signature, 'PNG', mid, signTop, signW, signH); } catch (err) {}
+      }
+      y = signTop + signH + 3;
+      var adminName = String(row.releasedBy || '').trim() || 'Admin';
+      var paidStamp = clearancePaidStamp(row.paidAt);
+      var paidAmount = clearanceAmount(row.type);
+      var peso = clearancePesoMark();
+      var pesoH = 2.55;
+      var pesoW = pesoH * (peso.w / peso.h);
+      var releasedRuns = [
+        { text: 'Released By: ', bold: false },
+        { text: adminName.toUpperCase(), bold: true },
+        { text: '; ', bold: false },
+        { text: '00/00/00', bold: true },
+        { text: '; ', bold: false },
+        { text: '00:00 PM', bold: true }
+      ];
+      var orLead = 'OR#:0000000;Date/Time:';
+      var orMid = '; Amount: ';
+      function runsWidth(runs) {
+        var total = 0;
+        runs.forEach(function (run) {
+          doc.setFont('times', run.bold ? 'bold' : 'normal');
+          doc.setFontSize(7.5);
+          total += doc.getTextWidth(run.text);
+        });
+        return total;
+      }
+      function drawRuns(runs, x, baseline) {
+        runs.forEach(function (run) {
+          doc.setFont('times', run.bold ? 'bold' : 'normal');
+          doc.setFontSize(7.5);
+          doc.text(run.text, x, baseline);
+          x += doc.getTextWidth(run.text);
+        });
+        return x;
+      }
+      doc.setFont('times', 'bold');
+      doc.setFontSize(7.5);
+      var paidUnderW = doc.getTextWidth('PAID UNDER');
+      doc.setFont('times', 'normal');
+      var orTextW = doc.getTextWidth(orLead) + doc.getTextWidth(orMid);
+      doc.setFont('times', 'bold');
+      orTextW += doc.getTextWidth(paidStamp) + pesoW + 0.45 + doc.getTextWidth(paidAmount);
+      var blockW = Math.max(runsWidth(releasedRuns), paidUnderW, orTextW);
+      var blockX = right - blockW;
+      drawRuns(releasedRuns, blockX, y);
+      y += 4.2;
+      doc.setFont('times', 'bold');
+      doc.setFontSize(7.5);
+      doc.text('PAID UNDER', blockX, y);
+      y += 4.2;
+      var orX = drawRuns([{ text: orLead, bold: false }, { text: paidStamp, bold: true }, { text: orMid, bold: false }], blockX, y);
+      try { doc.addImage(peso.url, 'PNG', orX, y - 2.05, pesoW, pesoH); } catch (err) {}
+      doc.setFont('times', 'bold');
+      doc.setFontSize(7.5);
+      doc.text(paidAmount, orX + pesoW + 0.45, y);
+
+      var certifyY = y + 8;
+      doc.setTextColor(0, 0, 0);
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9);
+      doc.text('I HEREBY CERTIFY', left, certifyY);
+      var certifyLead = doc.getTextWidth('I HEREBY CERTIFY');
+      doc.setFont('times', 'normal');
+      var certifyRest = ' that all information i have provided are true and correct base on my knowledge and belief and sworn to abide all market rules and regulations in the conduct of my business from herein onwards.';
+      var certifyLines = doc.splitTextToSize(certifyRest, width - certifyLead);
+      doc.text(certifyLines[0], left + certifyLead, certifyY);
+      if (certifyLines.length > 1) {
+        doc.text(certifyLines.slice(1).join(' '), left, certifyY + 4);
+      }
+    }
+
     window.exportReportsPdf = function () {
       var btn = document.getElementById('repExportBtn');
       if (btn && btn.dataset.busy === '1') return;
@@ -14002,85 +14757,43 @@ console.log('Check console for errors and network requests');
         alert('PDF export is still loading. Please try again.');
         return;
       }
-      if (btn) btn.dataset.busy = '1';
-      var rows = getFiltered().slice().sort(function (a, b) {
+      var rows = getFiltered().filter(function (row) {
+        return row.status === 'approved';
+      }).sort(function (a, b) {
         var byDate = String(a.date || '').localeCompare(String(b.date || ''));
         return byDate || String(a.name || '').localeCompare(String(b.name || ''));
       });
-      loadReportLogo().then(function (logo) {
+      if (!rows.length) {
+        alert('No approved applications match this export.');
+        return;
+      }
+      if (btn) btn.dataset.busy = '1';
+      loadClearanceArt().then(function (art) {
         try {
-        var jsPDF = window.jspdf.jsPDF;
-        var doc = new jsPDF({ unit: 'mm', format: 'a4' });
-        var pageW = doc.internal.pageSize.getWidth();
-        var y = 12;
-        if (logo) {
-          var logoSize = 28;
-          doc.addImage(logo, 'PNG', (pageW - logoSize) / 2, y, logoSize, logoSize);
-          y += logoSize + 6;
-        }
-        doc.setTextColor(0, 0, 0);
-        doc.setFont('times', 'bold');
-        doc.setFontSize(16);
-        drawCenteredUnderline(doc, 'Daet Public Market', y, pageW);
-        y += 7;
-        doc.setFont('times', 'normal');
-        doc.setFontSize(11);
-        drawCenteredUnderline(doc, 'J. Lukban Street, Bagasbas Road, Brgy. VII, Daet, Camarines Norte', y, pageW);
-        y += 5;
-        doc.setLineWidth(0.6);
-        doc.line(18, y, pageW - 18, y);
-        y += 8;
-        doc.setFont('times', 'bold');
-        doc.setFontSize(14);
-        doc.text('Market Reports', pageW / 2, y, { align: 'center' });
-        y += 6;
-        doc.setFont('times', 'italic');
-        doc.setFontSize(10);
-        doc.text(exportScopeText(), pageW / 2, y, { align: 'center' });
-        y += 4;
-
-        var body = rows.map(function (row) {
-          return [
-            reportTypeLabel(row.type),
-            row.name || '',
-            reportDateLabel(row.date),
-            reportStatusLabel(row.status)
-          ];
-        });
-        if (!body.length) {
-          body = [['', 'No transactions for the selected date and filters.', '', '']];
-        }
-        doc.autoTable({
-          startY: y + 2,
-          head: [['Type', 'Name', 'Date', 'Status']],
-          body: body,
-          theme: 'grid',
-          styles: {
-            font: 'times',
-            fontSize: 10,
-            cellPadding: 2.2,
-            lineColor: [0, 0, 0],
-            lineWidth: 0.2,
-            textColor: [0, 0, 0],
-            valign: 'middle'
-          },
-          headStyles: {
-            fillColor: [255, 255, 255],
-            textColor: [0, 0, 0],
-            fontStyle: 'bold',
-            halign: 'center'
-          },
-          columnStyles: {
-            0: { cellWidth: 40, halign: 'center' },
-            1: { cellWidth: 78 },
-            2: { cellWidth: 32, halign: 'center' },
-            3: { cellWidth: 32, halign: 'center' }
-          },
-          margin: { left: 14, right: 14, top: 16, bottom: 14 }
-        });
-        var stamp = new Date();
-        var fileDate = stamp.getFullYear() + '-' + pad(stamp.getMonth() + 1) + '-' + pad(stamp.getDate());
-        doc.save('market-reports-' + fileDate + '.pdf');
+          var jsPDF = window.jspdf.jsPDF;
+          var doc = new jsPDF({ unit: 'mm', format: 'a4' });
+          rows.forEach(function (row, index) {
+            if (index > 0) doc.addPage();
+            drawMarketClearance(doc, row, art);
+          });
+          var blob = doc.output('blob');
+          var url = URL.createObjectURL(blob);
+          var opened = window.open('', '_blank');
+          if (opened) {
+            opened.document.title = 'Market Clearance';
+            opened.document.body.style.margin = '0';
+            opened.document.body.style.background = '#525659';
+            var frame = opened.document.createElement('iframe');
+            frame.src = url;
+            frame.style.border = '0';
+            frame.style.width = '100vw';
+            frame.style.height = '100vh';
+            opened.document.body.appendChild(frame);
+          } else {
+            var stamp = new Date();
+            var fileDate = stamp.getFullYear() + '-' + pad(stamp.getMonth() + 1) + '-' + pad(stamp.getDate());
+            doc.save('market-clearance-' + fileDate + '.pdf');
+          }
         } catch (err) {
           alert('Could not create the PDF. Please try again.');
         }
@@ -16239,6 +16952,7 @@ console.log('Check console for errors and network requests');
         }, 500);
         
         showAlert(successMsg, 'success');
+        syncReportsApplication(vendorIdToUpdate, newStatus, data);
         
         // Add to recent activities list dynamically
         if (data.vendor_name && data.admin_name && data.action_type) {
@@ -16321,7 +17035,7 @@ console.log('Check console for errors and network requests');
       .then(data => {
         if (data.success) {
           showAlert(data.message);
-          // UI already updated, no reload needed
+          syncReportsApplication(vendorId, 'approved', data);
         } else {
           // Revert on error
           updateRowStatus(vendorId, 'pending', 'approved');
@@ -16358,7 +17072,7 @@ console.log('Check console for errors and network requests');
           // ANTI-REFRESH: Save to localStorage
           saveVendorStatus(vendorId, 'incomplete');
           showAlert(data.message);
-          // UI already updated, no reload needed
+          syncReportsApplication(vendorId, 'incomplete', data);
         } else {
           // Revert on error
           updateRowStatus(vendorId, 'pending', 'incomplete');
@@ -16369,6 +17083,86 @@ console.log('Check console for errors and network requests');
         updateRowStatus(vendorId, 'pending', 'incomplete');
         showAlert('Network error: ' + e.message, 'error');
       });
+  }
+
+  function syncReportsApplication(vendorId, status, data) {
+    if (!Array.isArray(window.REPORTS_DATA)) window.REPORTS_DATA = [];
+    var id = parseInt(vendorId, 10) || 0;
+    if (!id || (status !== 'approved' && status !== 'incomplete' && status !== 'pending')) return;
+    var rowEl = document.querySelector('tr[data-vendor-id="' + id + '"]');
+    var cells = rowEl ? rowEl.querySelectorAll('td') : [];
+    var guessName = cells[1] ? cells[1].textContent.trim() : ((data && data.vendor_name) || '');
+    var guessSection = cells[2] ? cells[2].textContent.trim() : '';
+    var guessDate = cells[6] ? cells[6].textContent.trim().slice(0, 10) : '';
+    var found = null;
+    window.REPORTS_DATA.forEach(function (row) {
+      if (found) return;
+      if (parseInt(row.vendorId, 10) === id) found = row;
+    });
+    if (!found && guessName) {
+      window.REPORTS_DATA.forEach(function (row) {
+        if (found || row.vendorId) return;
+        if (row.name === guessName && row.section === guessSection && (!guessDate || row.date === guessDate)) found = row;
+      });
+    }
+    if (!found) {
+      var stallText = cells[4] ? cells[4].textContent.trim() : '';
+      var stallMatch = stallText.match(/\d+/);
+      var type = rowEl && rowEl.getAttribute('data-type') === 'renewal' ? 'renewal' : 'new';
+      if (rowEl && rowEl.querySelector('.badge.renewal')) type = 'renewal';
+      found = {
+        vendorId: id,
+        name: guessName || 'Unknown',
+        fullName: '',
+        type: type,
+        status: status,
+        section: guessSection,
+        stallNo: stallMatch ? stallMatch[0] : '',
+        stallType: cells[3] ? cells[3].textContent.trim() : '',
+        birthdate: '',
+        age: '',
+        gender: '',
+        address: '',
+        contact: '',
+        date: guessDate,
+        paidAt: '',
+        releasedBy: ''
+      };
+      window.REPORTS_DATA.push(found);
+    }
+    found.vendorId = id;
+    found.status = status;
+    if (status === 'approved') {
+      found.releasedBy = String(window.REPORTS_ADMIN_NAME || (data && data.admin_name) || found.releasedBy || 'Admin');
+    }
+    if (typeof window.applyReportsFilters === 'function') window.applyReportsFilters();
+    prependReportsActivity(found, status, data);
+  }
+
+  function prependReportsActivity(row, status, data) {
+    var list = document.querySelector('#reports-section .rep-activity');
+    if (!list) return;
+    var empty = list.querySelector('.rep-activity-empty');
+    if (empty) empty.remove();
+    var adminName = String((data && data.admin_name) || window.REPORTS_ADMIN_NAME || 'Admin');
+    var vendorName = String((data && data.vendor_name) || (row && row.name) || 'Unknown');
+    var appKind = (data && data.application_type) || (row && row.type) || 'application';
+    appKind = String(appKind).toLowerCase() === 'renewal' ? 'renewal' : 'application';
+    var approved = status === 'approved';
+    var item = document.createElement('div');
+    item.className = 'rep-activity-item';
+    item.innerHTML =
+      '<div class="rep-activity-icon ' + (approved ? 'green' : 'orange') + '"><i class="fas ' + (approved ? 'fa-check' : 'fa-times') + '"></i></div>' +
+      '<div class="rep-activity-body">' +
+        '<div class="rep-activity-text"><strong></strong> ' + (approved ? 'approved the ' : 'mark the ') + appKind + (approved ? '' : ' incomplete') + ' <strong></strong></div>' +
+        '<div class="rep-activity-time">Just now</div>' +
+      '</div>';
+    var names = item.querySelectorAll('strong');
+    if (names[0]) names[0].textContent = adminName;
+    if (names[1]) names[1].textContent = vendorName;
+    list.insertBefore(item, list.firstChild);
+    var items = list.querySelectorAll('.rep-activity-item');
+    for (var i = 6; i < items.length; i++) items[i].remove();
   }
 
   function updateRowStatus(vendorId, newStatus, oldStatus) {
