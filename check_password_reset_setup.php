@@ -40,7 +40,7 @@ $conn->close();
 <html>
 <head>
     <title>Password Reset Setup Check</title>
-    <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+    <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
     <style>
         body { font-family: Arial, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; }
         .success { background: #d4edda; color: #155724; padding: 15px; border-radius: 8px; margin: 10px 0; }

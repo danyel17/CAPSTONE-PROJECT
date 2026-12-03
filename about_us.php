@@ -19,7 +19,7 @@ $user_type = $_SESSION['user_type'] ?? 'vendor';
   <title>About Us — Daet Public Market</title>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-  <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+  <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
   <style>
     body {
       background: linear-gradient(135deg, #667eea 100%, #FFA07A 0%); 
@@ -438,7 +438,7 @@ $user_type = $_SESSION['user_type'] ?? 'vendor';
   <nav class="navbar navbar-expand-lg navbar-light bg-white py-3 fixed-top" data-lang-preserve="en">
     <div class="container">
       <a class="navbar-brand" href="menu.php">
-        <img src="assets/imgs/logo.jpeg" width="60" height="60" alt="Logo" onerror="this.style.display='none'">
+        <img src="assets/imgs/market-division-seal.png" width="60" height="60" alt="Logo" onerror="this.style.display='none'">
         <span>Daet Public Market Office
 </span>
       </a>
@@ -570,7 +570,7 @@ $user_type = $_SESSION['user_type'] ?? 'vendor';
       <!-- About Section -->
       <div class="footer-section">
         <div class="footer-logo">
-          <img src="assets/imgs/logo.jpeg" alt="Daet Public Market logo" onerror="this.src='assets/imgs/logo-placeholder.png'">
+          <img src="assets/imgs/market-division-seal.png" alt="Daet Public Market logo" onerror="this.src='assets/imgs/logo-placeholder.png'">
           <h3>Daet Public Market</h3>
         </div>
         <p>Economic Sector</p>

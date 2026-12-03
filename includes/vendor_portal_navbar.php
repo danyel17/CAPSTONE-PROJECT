@@ -17,7 +17,7 @@ $vpNavActive = static function (string $page) use ($vendor_nav_active): string {
         <div class="navbar-left">
           <div class="navbar-logo">
             <span class="brand__mark">
-              <img src="assets/imgs/logo.jpeg" alt="Daet Public Market" width="44" height="44">
+              <img src="assets/imgs/market-division-seal.png" alt="Daet Public Market" width="44" height="44">
             </span>
             <span class="brand__stack">
               <span class="brand__text" data-translate="nav.logoTitle">Daet Public Market</span>

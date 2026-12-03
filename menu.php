@@ -55,9 +55,7 @@ function getSlotStatus($conn, $blockName, $slotNumber) {
     return $row ? $row['status'] : 'available';
 }
 
-$fee_logo_path = file_exists(__DIR__ . '/assets/imgs/logo.jpg')
-    ? 'assets/imgs/logo.jpg'
-    : 'assets/imgs/logo.jpeg';
+$fee_logo_path = 'assets/imgs/market-division-seal.png';
 
 $application_fees = application_fees_get_all($conn);
 $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaults()['new'];
@@ -75,7 +73,7 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
   <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/menu-landing-hero.css?v=mobile-hero-10">
-  <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+  <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
   <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
   <style>
@@ -3284,7 +3282,7 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
               <?php for ($fee_loop = 0; $fee_loop < 2; $fee_loop++): ?>
                 <?php foreach ($application_fees as $fee): ?>
               <a href="<?php echo htmlspecialchars($fee['href'], ENT_QUOTES, 'UTF-8'); ?>" class="fee-rate-chip">
-                <img src="<?php echo htmlspecialchars($fee_logo_path, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="fee-rate-chip-logo" onerror="this.src='assets/imgs/logo.jpeg'">
+                <img src="<?php echo htmlspecialchars($fee_logo_path, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="fee-rate-chip-logo" onerror="this.src='assets/imgs/market-division-seal.png'">
                 <div class="fee-rate-chip-body">
                   <span class="fee-rate-label"><?php echo htmlspecialchars($fee['title'], ENT_QUOTES, 'UTF-8'); ?></span>
                   <strong class="fee-rate-value">₱ <?php echo number_format($fee['price']); ?></strong>
@@ -3320,7 +3318,7 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
           <ul class="fee-rates-list">
             <?php foreach ($application_fees as $fee): ?>
             <li>
-              <img src="<?php echo htmlspecialchars($fee_logo_path, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="fee-rates-list-logo" onerror="this.src='assets/imgs/logo.jpeg'">
+              <img src="<?php echo htmlspecialchars($fee_logo_path, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="fee-rates-list-logo" onerror="this.src='assets/imgs/market-division-seal.png'">
               <div class="fee-rates-list-info">
                 <span class="fee-rates-list-code"><?php echo htmlspecialchars($fee['title'], ENT_QUOTES, 'UTF-8'); ?></span>
                 <span class="fee-rates-list-name"><?php echo htmlspecialchars($fee['subtitle'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -3334,7 +3332,7 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
             <h5>When You Apply</h5>
             <div class="fee-rates-spend-row">
               <div class="fee-rates-spend-type">
-                <img src="<?php echo htmlspecialchars($fee_logo_path, ENT_QUOTES, 'UTF-8'); ?>" alt="" onerror="this.src='assets/imgs/logo.jpeg'">
+                <img src="<?php echo htmlspecialchars($fee_logo_path, ENT_QUOTES, 'UTF-8'); ?>" alt="" onerror="this.src='assets/imgs/market-division-seal.png'">
                 <span><?php echo htmlspecialchars($fee_new['title'], ENT_QUOTES, 'UTF-8'); ?></span>
               </div>
               <strong class="fee-rates-list-price">₱ <?php echo number_format((float)$fee_new['price'], 2); ?></strong>
@@ -3497,7 +3495,7 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
       <div class="footer-grid">
         <div class="footer-brand">
           <div class="brand__mark" style="width:48px;height:48px;">
-            <img src="assets/imgs/logo.jpeg" alt="" width="48" height="48">
+            <img src="assets/imgs/market-division-seal.png" alt="" width="48" height="48">
           </div>
           <h3 data-translate="footer.brand">Daet Public Market</h3>
           <p data-translate="footer.blurb">If you have any questions or concerns, feel free to message us on our Facebook page.</p>

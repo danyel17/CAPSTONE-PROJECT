@@ -93,7 +93,7 @@ $rating_scale = [
 <!-- ===== Rating: App-Store-style success popup ===== -->
 <div class="rate-success-overlay" id="rateSuccessOverlay" aria-hidden="true">
   <div class="rate-success-card" role="dialog" aria-modal="true" aria-labelledby="rateSuccessTitle">
-    <img src="assets/imgs/logo.jpeg" alt="Daet Public Market" class="rate-success-logo"
+    <img src="assets/imgs/market-division-seal.png" alt="Daet Public Market" class="rate-success-logo"
          onerror="this.style.display='none'">
     <h3 class="rate-success-title" id="rateSuccessTitle">Application submitted successfully!</h3>
     <p class="rate-success-sub" data-rt="successSub">Tap a star to rate your experience with us.</p>
@@ -248,7 +248,7 @@ $rating_scale = [
 <!-- ===== Rating: Thank-you popup (shown after submitting a rating) ===== -->
 <div class="rate-thanks-overlay" id="rateThanksOverlay" aria-hidden="true">
   <div class="rate-thanks-card" role="dialog" aria-modal="true" aria-labelledby="rateThanksTitle">
-    <img src="assets/imgs/logo.jpeg" alt="Daet Public Market" class="rate-thanks-logo" onerror="this.style.display='none'">
+    <img src="assets/imgs/market-division-seal.png" alt="Daet Public Market" class="rate-thanks-logo" onerror="this.style.display='none'">
     <h3 class="rate-thanks-title" id="rateThanksTitle" data-rt="thanksUsing">Thank you for using Daet Public Market!</h3>
     <button type="button" class="rate-thanks-ok" id="rateThanksOk" data-rt="okBtn">OK</button>
   </div>

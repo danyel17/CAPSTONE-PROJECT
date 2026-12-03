@@ -1,6 +1,6 @@
 <?php
 $pr = '';
-$logo = $pr . 'assets/imgs/logo.jpeg';
+$logo = $pr . 'assets/imgs/market-division-seal.png';
 $hero_video = $pr . 'assets/imgs/promotional-permit.mp4';
 $hero_poster = $pr . 'assets/imgs/palengke.jpg';
 

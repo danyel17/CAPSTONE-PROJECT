@@ -225,15 +225,15 @@ if (!function_exists('dpm_notify_submission_email')) {
         $receiptSchedule = '';
 
         $logo_html = '';
-        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'logo.jpeg';
+        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'market-division-seal.png';
         if (is_file($logo_path) && is_readable($logo_path)) {
             $fs = @filesize($logo_path);
-            if ($fs && $fs < 200000) {
+            if ($fs && $fs < 1500000) {
                 $data = @file_get_contents($logo_path);
                 if ($data !== false && $data !== '') {
                     $b64 = base64_encode($data);
-                    if (strlen($b64) < 300000) {
-                        $logo_html = "<img src='data:image/jpeg;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
+                    if (strlen($b64) < 2000000) {
+                        $logo_html = "<img src='data:image/png;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
                     }
                 }
             }
@@ -274,15 +274,15 @@ if (!function_exists('dpm_mail_logo_html')) {
     function dpm_mail_logo_html(): string
     {
         $root = dirname(__DIR__);
-        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'logo.jpeg';
+        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'market-division-seal.png';
         if (is_file($logo_path) && is_readable($logo_path)) {
             $fs = @filesize($logo_path);
-            if ($fs && $fs < 200000) {
+            if ($fs && $fs < 1500000) {
                 $data = @file_get_contents($logo_path);
                 if ($data !== false && $data !== '') {
                     $b64 = base64_encode($data);
-                    if (strlen($b64) < 300000) {
-                        return "<img src='data:image/jpeg;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
+                    if (strlen($b64) < 2000000) {
+                        return "<img src='data:image/png;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
                     }
                 }
             }
@@ -436,15 +436,15 @@ if (!function_exists('dpm_send_receipt_expiry_reminder_email')) {
         $daysTxt = (string) $daysLeft;
 
         $logo_html = '';
-        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'logo.jpeg';
+        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'market-division-seal.png';
         if (is_file($logo_path) && is_readable($logo_path)) {
             $fs = @filesize($logo_path);
-            if ($fs && $fs < 200000) {
+            if ($fs && $fs < 1500000) {
                 $data = @file_get_contents($logo_path);
                 if ($data !== false && $data !== '') {
                     $b64 = base64_encode($data);
-                    if (strlen($b64) < 300000) {
-                        $logo_html = "<img src='data:image/jpeg;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
+                    if (strlen($b64) < 2000000) {
+                        $logo_html = "<img src='data:image/png;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
                     }
                 }
             }

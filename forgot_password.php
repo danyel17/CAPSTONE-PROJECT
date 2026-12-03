@@ -167,7 +167,7 @@ $conn->close();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Forgot Password - Daet Public Market</title>
-    <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+    <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -622,20 +622,20 @@ function sendPasswordResetCode($email, $name, $code) {
     
     // Get logo for email (embed as base64 for better email client compatibility)
     $logo_html = '';
-    $logo_path = __DIR__ . '/assets/imgs/logo.jpeg';
+    $logo_path = __DIR__ . '/assets/imgs/market-division-seal.png';
     
     // Try to load logo, but don't let it break email sending
     if (file_exists($logo_path) && is_readable($logo_path)) {
         try {
             $file_size = filesize($logo_path);
             // Only process if file is reasonable size (less than 200KB original)
-            if ($file_size > 0 && $file_size < 200000) {
+            if ($file_size > 0 && $file_size < 1500000) {
                 $logo_data = @file_get_contents($logo_path);
                 if ($logo_data !== false && !empty($logo_data)) {
                     $logo_base64 = base64_encode($logo_data);
                     // Only include if base64 is reasonable size
-                    if (strlen($logo_base64) < 300000) {
-                        $logo_html = "<img src='data:image/jpeg;base64," . $logo_base64 . "' alt='Daet Public Market Logo' style='max-width: 150px; height: auto; margin-bottom: 15px; display: block;' />";
+                    if (strlen($logo_base64) < 2000000) {
+                        $logo_html = "<img src='data:image/png;base64," . $logo_base64 . "' alt='Daet Public Market Logo' style='max-width: 150px; height: auto; margin-bottom: 15px; display: block;' />";
                     }
                 }
             }

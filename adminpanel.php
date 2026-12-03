@@ -4642,7 +4642,7 @@ console.log('Check console for errors and network requests');
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+<link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
 <style>
   * {
     margin: 0;
@@ -10637,7 +10637,7 @@ console.log('Check console for errors and network requests');
   <div class="sidebar" id="sidebar">
     <div class="sidebar-header">
       <div class="sidebar-logo-container">
-        <img src="assets/imgs/logo.jpeg" alt="Logo" class="sidebar-logo">
+        <img src="assets/imgs/market-division-seal.png" alt="Logo" class="sidebar-logo">
         <div class="sidebar-title-group">
           <h1>Dashboard</h1>
           <p>DAET PUBLIC MARKET</p>
@@ -12523,41 +12523,12 @@ console.log('Check console for errors and network requests');
                 var canvas = document.createElement('canvas');
                 canvas.width = img.naturalWidth || img.width;
                 canvas.height = img.naturalHeight || img.height;
-                var ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0);
-                var image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                var px = image.data;
-                var w = canvas.width;
-                var h = canvas.height;
-                var seen = new Uint8Array(w * h);
-                var stack = [];
-                function clearAt(x, y) {
-                  if (x < 0 || y < 0 || x >= w || y >= h) return;
-                  var i = y * w + x;
-                  if (seen[i]) return;
-                  var p = i * 4;
-                  if (px[p] > 28 || px[p + 1] > 28 || px[p + 2] > 28) return;
-                  seen[i] = 1;
-                  px[p + 3] = 0;
-                  stack.push(x, y);
-                }
-                var x, y;
-                for (x = 0; x < w; x++) { clearAt(x, 0); clearAt(x, h - 1); }
-                for (y = 0; y < h; y++) { clearAt(0, y); clearAt(w - 1, y); }
-                while (stack.length) {
-                  y = stack.pop();
-                  x = stack.pop();
-                  clearAt(x + 1, y);
-                  clearAt(x - 1, y);
-                  clearAt(x, y + 1);
-                  clearAt(x, y - 1);
-                }
-                ctx.putImageData(image, 0, 0);
+                canvas.getContext('2d').drawImage(img, 0, 0);
                 resolve(canvas.toDataURL('image/png'));
               } catch (err) { resolve(''); }
             };
             img.onerror = function () { resolve(''); };
-            img.src = 'assets/imgs/market-division-logo.png';
+            img.src = 'assets/imgs/market-division-seal.png';
           });
         }
 
@@ -14085,11 +14056,16 @@ console.log('Check console for errors and network requests');
       return new Promise(function (resolve) {
         var img = new Image();
         img.onload = function () {
-          try { resolve(clearLogoBackground(img)); }
-          catch (err) { resolve(''); }
+          try {
+            var canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            resolve(canvas.toDataURL('image/png'));
+          } catch (err) { resolve(''); }
         };
         img.onerror = function () { resolve(''); };
-        img.src = 'assets/imgs/market-division-logo.png';
+        img.src = 'assets/imgs/market-division-seal.png';
       });
     }
 
@@ -14215,30 +14191,57 @@ console.log('Check console for errors and network requests');
       ctx.drawImage(img, 0, 0);
       var image = ctx.getImageData(0, 0, w, h);
       var px = image.data;
-      var i, r, g, b;
-      for (i = 0; i < px.length; i += 4) {
-        if (px[i + 3] === 0) continue;
-        r = px[i];
-        g = px[i + 1];
-        b = px[i + 2];
-        var navy = (b > r + 12) && (b > g) && (b > 40) && (r < 110);
-        if (!navy) {
-          px[i] = px[i + 1] = px[i + 2] = 255;
-        }
-      }
       var sx = w / 500;
       var sy = h / 500;
-      var cx = 251.1 * sx;
-      var cy = 259.0 * sy;
-      var radius = 250 * ((sx + sy) / 2);
-      var y, x, p, rad;
+      var cx = 250 * sx;
+      var cy = 250 * sy;
+      var radius = 248 * ((sx + sy) / 2);
+      var gears = [[178, 298, 32], [248, 298, 32], [316, 298, 32]];
+      var y, x, p, r, g, b, a, dist, navy, warm, inRing, inHouse, inGear, nearGear, xx, yy, gi, ddx, ddy, d2, gearBox, cart, toWhite, person;
       for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
-          rad = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
-          if (rad < radius * 0.70 || rad > radius * 0.98) continue;
           p = (y * w + x) * 4;
-          if (px[p + 3] < 160) {
+          r = px[p];
+          g = px[p + 1];
+          b = px[p + 2];
+          a = px[p + 3];
+          xx = x / sx;
+          yy = y / sy;
+          dist = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+          navy = a > 20 && (b > r + 12) && (b > g) && (b > 40) && (r < 110);
+          warm = a > 20 && !navy && (r >= g - 8) && (r > b + 18) && (r > 80) && ((r - b) > 24);
+          inRing = dist > radius * 0.66 && dist < radius * 1.02;
+          inHouse = ((xx - 249) * (xx - 249) + (yy - 178) * (yy - 178)) < 58 * 58;
+          inGear = false;
+          nearGear = false;
+          for (gi = 0; gi < gears.length; gi++) {
+            ddx = xx - gears[gi][0];
+            ddy = yy - gears[gi][1];
+            d2 = ddx * ddx + ddy * ddy;
+            if (d2 < gears[gi][2] * gears[gi][2]) inGear = true;
+            else if (d2 < 50 * 50) nearGear = true;
+          }
+          gearBox = yy > 266 && yy < 336 && xx > 150 && xx < 345 && !(xx > 332 && yy < 276);
+          cart = warm && !inRing && !inHouse && !(yy > 258 && yy < 340 && xx > 150 && xx < 345);
+          toWhite = false;
+          if ((warm || a < 160) && inRing && !navy) toWhite = true;
+          if (inHouse && a > 20) toWhite = true;
+          if (inGear) toWhite = true;
+          if (warm && gearBox) toWhite = true;
+          if (warm && nearGear && yy > 262 && !(xx > 332 && yy < 278)) toWhite = true;
+          if (cart) toWhite = false;
+          if (toWhite) {
             px[p] = px[p + 1] = px[p + 2] = 255;
+            px[p + 3] = 255;
+          } else if (cart) {
+            px[p] = 232;
+            px[p + 1] = 140;
+            px[p + 2] = 42;
+            px[p + 3] = 255;
+          }
+          person = yy > 318 && yy < 400 && xx > 145 && xx < 370 && a > 80 && r < 80 && g < 80 && b < 90 && !navy && !inGear;
+          if (person) {
+            px[p] = px[p + 1] = px[p + 2] = 0;
             px[p + 3] = 255;
           }
         }
@@ -14277,9 +14280,8 @@ console.log('Check console for errors and network requests');
       var logoSize = 176;
       var divX = 236;
       var divY = 22;
-      var divisionMark = recolorDivisionArtwork(division);
       var sealMark = recolorSealRingText(seal);
-      if (divisionMark) ctx.drawImage(divisionMark, divX, divY, logoSize, logoSize);
+      if (division) ctx.drawImage(division, divX, divY, logoSize, logoSize);
       var disk = logoSize * (496 / 500);
       var sealDraw = disk * (1024 / 822);
       var sealX = 8;
@@ -14323,30 +14325,20 @@ console.log('Check console for errors and network requests');
     function loadClearanceArt() {
       return Promise.all([
         loadClearanceImage('assets/imgs/bayan-ng-daet.png'),
-        loadClearanceImage('assets/imgs/market-division-logo.png'),
+        loadClearanceImage('assets/imgs/market-division-seal.png'),
         loadClearanceImage('assets/imgs/maogmang-daet.png'),
         loadClearanceImage('assets/imgs/palengke.jpg'),
         loadClearanceImage('assets/imgs/market-admin-signature.png')
       ]).then(function (imgs) {
         var divisionImg = imgs[1];
-        var divisionReady = Promise.resolve(divisionImg);
-        if (divisionImg) {
-          try {
-            divisionReady = loadClearanceImage(clearLogoBackground(divisionImg));
-          } catch (err) {
-            divisionReady = Promise.resolve(divisionImg);
-          }
-        }
-        return divisionReady.then(function (division) {
-          var year = new Date().getFullYear();
-          return loadClearanceImage(buildYearMark(imgs[3], year)).then(function (yearImg) {
-            var signatureImg = imgs[4];
-            return {
-              header: buildClearanceHeader(imgs[0], division || divisionImg, imgs[2], yearImg),
-              signature: imageToPng(signatureImg),
-              signatureRatio: (signatureImg && signatureImg.naturalWidth) ? (signatureImg.naturalHeight / signatureImg.naturalWidth) : (388 / 734)
-            };
-          });
+        var year = new Date().getFullYear();
+        return loadClearanceImage(buildYearMark(imgs[3], year)).then(function (yearImg) {
+          var signatureImg = imgs[4];
+          return {
+            header: buildClearanceHeader(imgs[0], divisionImg, imgs[2], yearImg),
+            signature: imageToPng(signatureImg),
+            signatureRatio: (signatureImg && signatureImg.naturalWidth) ? (signatureImg.naturalHeight / signatureImg.naturalWidth) : (388 / 734)
+          };
         });
       });
     }

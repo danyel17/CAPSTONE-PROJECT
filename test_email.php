@@ -29,7 +29,7 @@ if ($email_config['smtp_username'] === 'your-email@gmail.com' ||
 <html>
 <head>
     <title>Test Email Configuration</title>
-    <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+    <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
     <style>
         body { font-family: Arial, sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
         .test-form { background: #f5f5f5; padding: 20px; border-radius: 8px; margin: 20px 0; }

@@ -11,14 +11,14 @@ if (defined('PROMO_WEB_ROOT')) {
         $pr = $promo_web_root;
     }
 }
-$logo = $pr . 'assets/imgs/logo.jpeg';
+$logo = $pr . 'assets/imgs/market-division-seal.png';
 
 function dpm_promo_build_img_pool(string $projectRoot): array
 {
     $pool = [];
     $dir = $projectRoot . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs';
     if (!is_dir($dir)) return $pool;
-    $skip = ['logo.jpeg', 'calendar-icon.png', 'uk-flag.jpg', 'ph-flag.png'];
+    $skip = ['logo.jpeg', 'market-division-seal.png', 'calendar-icon.png', 'uk-flag.jpg', 'ph-flag.png'];
     $skipLower = array_map('strtolower', $skip);
     $items = @scandir($dir);
     if ($items === false) return $pool;
@@ -113,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vendor_portal_login']
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display:ital@0;1&family=Inter:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+    <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
     <style>
         :root {
             --indigo-deep: #2e236c;
@@ -1901,7 +1901,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vendor_portal_login']
             <div class="container vendor-grid">
                 <div class="vendor-copy">
                     <div class="brand__mark">
-                        <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/logo.jpeg" alt="" width="56" height="56"
+                        <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/market-division-seal.png" alt="" width="56" height="56"
                              onerror="var p=this.parentNode; this.remove(); var i=document.createElement('i'); i.className='fas fa-store'; i.setAttribute('aria-hidden','true'); p.appendChild(i);">
                     </div>
                     <h2>User<span class="portal-line">Portal</span></h2>
@@ -1955,7 +1955,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vendor_portal_login']
             <div class="footer-grid">
                 <div class="footer-brand">
                     <div class="brand__mark" style="width:48px;height:48px;">
-                        <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/logo.jpeg" alt="" width="48" height="48">
+                        <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/market-division-seal.png" alt="" width="48" height="48">
                     </div>
                     <h3>Daet Public Market</h3>
                     <p>if you have any questions or concerns feel free to message us on our facebook page</p>

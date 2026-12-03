@@ -197,7 +197,7 @@ $pv = function ($key) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Registration Form - Daet Public Market</title>
-    <link rel="icon" type="image/jpeg" href="assets/imgs/logo.jpeg">
+    <link rel="icon" type="image/png" href="assets/imgs/market-division-seal.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -777,7 +777,7 @@ $pv = function ($key) {
                 <div class="form-side-head">
                     <div class="form-side-head__title">
                         <a href="index.php" class="form-side-head__logo-link" title="Go to Home" aria-label="Go to Home">
-                            <img src="assets/imgs/logo.jpeg" alt="Daet Public Market" class="form-side-head__logo">
+                            <img src="assets/imgs/market-division-seal.png" alt="Daet Public Market" class="form-side-head__logo">
                         </a>
                         <h1 id="stepTitle">Register here</h1>
                     </div>
@@ -911,7 +911,7 @@ $pv = function ($key) {
                 <div class="form-side-head">
                     <div class="form-side-head__title">
                         <a href="index.php" class="form-side-head__logo-link" title="Go to Home" aria-label="Go to Home">
-                            <img src="assets/imgs/logo.jpeg" alt="Daet Public Market" class="form-side-head__logo">
+                            <img src="assets/imgs/market-division-seal.png" alt="Daet Public Market" class="form-side-head__logo">
                         </a>
                         <h1>Login here</h1>
                     </div>

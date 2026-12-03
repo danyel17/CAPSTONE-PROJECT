@@ -125,15 +125,15 @@ if (!function_exists('dpm_send_renewal_payment_reminder_email')) {
         $countdown = '<p style="margin:0;font-size:18px;color:#b45309;"><strong>' . htmlspecialchars($dueLine, ENT_QUOTES, 'UTF-8') . '</strong></p>';
 
         $logo_html = '';
-        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'logo.jpeg';
+        $logo_path = $root . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'imgs' . DIRECTORY_SEPARATOR . 'market-division-seal.png';
         if (is_file($logo_path) && is_readable($logo_path)) {
             $fs = @filesize($logo_path);
-            if ($fs && $fs < 200000) {
+            if ($fs && $fs < 1500000) {
                 $data = @file_get_contents($logo_path);
                 if ($data !== false && $data !== '') {
                     $b64 = base64_encode($data);
-                    if (strlen($b64) < 300000) {
-                        $logo_html = "<img src='data:image/jpeg;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
+                    if (strlen($b64) < 2000000) {
+                        $logo_html = "<img src='data:image/png;base64," . $b64 . "' alt='Daet Public Market' style='max-width:140px;height:auto;margin-bottom:12px;display:block;' />";
                     }
                 }
             }

@@ -21,7 +21,7 @@ function dpm_promo_build_img_pool(string $projectRoot): array
     if (!is_dir($dir)) {
         return $pool;
     }
-    $skip = ['logo.jpeg', 'calendar-icon.png', 'uk-flag.jpg', 'ph-flag.png'];
+    $skip = ['logo.jpeg', 'market-division-seal.png', 'calendar-icon.png', 'uk-flag.jpg', 'ph-flag.png'];
     $skipLower = array_map('strtolower', $skip);
     $items = @scandir($dir);
     if ($items === false) {
@@ -952,7 +952,7 @@ $dpm_vendor_bg = dpm_promo_img_src(
         <div class="container site-nav__inner">
             <a href="#top" class="brand">
                 <span class="brand__mark">
-                    <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/logo.jpeg" alt="" width="44" height="44"
+                    <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/market-division-seal.png" alt="" width="44" height="44"
                          onerror="var p=this.parentNode; this.remove(); var i=document.createElement('i'); i.className='fas fa-store'; i.setAttribute('aria-hidden','true'); p.appendChild(i);">
                 </span>
                 <span class="brand__text">Daet Public Market</span>
