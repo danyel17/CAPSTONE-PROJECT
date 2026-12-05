@@ -14173,40 +14173,49 @@ console.log('Check console for errors and network requests');
     }
 
     function buildYearMark(palengke, year) {
-      var canvas = document.createElement('canvas');
-      canvas.width = 900;
-      canvas.height = 280;
-      var ctx = canvas.getContext('2d');
       var label = String(year);
-      var fontSize = 176;
+      var fontSize = 280;
+      var probe = document.createElement('canvas').getContext('2d');
+      function yearFont(size) {
+        return '900 ' + size + 'px "Arial Black", Arial, sans-serif';
+      }
+      probe.font = yearFont(fontSize);
+      while (probe.measureText(label).width > 900 && fontSize > 140) {
+        fontSize -= 4;
+        probe.font = yearFont(fontSize);
+      }
+      var stroke = Math.max(18, Math.round(fontSize * 0.075));
+      var textW = probe.measureText(label).width;
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(textW + stroke * 2 + 12);
+      canvas.height = Math.ceil(fontSize * 1.05 + stroke * 2);
+      var ctx = canvas.getContext('2d');
+      var cx = canvas.width / 2;
+      var cy = canvas.height / 2 + fontSize * 0.04;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      ctx.font = '900 ' + fontSize + 'px Arial, sans-serif';
-      while (ctx.measureText(label).width > 760 && fontSize > 120) {
-        fontSize -= 6;
-        ctx.font = '900 ' + fontSize + 'px Arial, sans-serif';
-      }
-      ctx.lineWidth = 18;
-      ctx.strokeStyle = '#102a63';
-      ctx.strokeText(label, 450, 148);
+      ctx.font = yearFont(fontSize);
+      ctx.lineWidth = stroke;
+      ctx.strokeStyle = '#10244f';
+      ctx.strokeText(label, cx, cy);
       var mask = document.createElement('canvas');
-      mask.width = 900;
-      mask.height = 280;
+      mask.width = canvas.width;
+      mask.height = canvas.height;
       var mctx = mask.getContext('2d');
       mctx.font = ctx.font;
       mctx.textAlign = 'center';
       mctx.textBaseline = 'middle';
       mctx.fillStyle = '#000';
-      mctx.fillText(label, 450, 148);
+      mctx.fillText(label, cx, cy);
       var photo = document.createElement('canvas');
-      photo.width = 900;
-      photo.height = 280;
+      photo.width = canvas.width;
+      photo.height = canvas.height;
       var pctx = photo.getContext('2d');
-      if (palengke) pctx.drawImage(palengke, 0, 0, 900, 280);
+      if (palengke) pctx.drawImage(palengke, 0, 0, photo.width, photo.height);
       else {
         pctx.fillStyle = '#f39c12';
-        pctx.fillRect(0, 0, 900, 280);
+        pctx.fillRect(0, 0, photo.width, photo.height);
       }
       pctx.globalCompositeOperation = 'destination-in';
       pctx.drawImage(mask, 0, 0);
@@ -14328,92 +14337,48 @@ console.log('Check console for errors and network requests');
       return canvas;
     }
 
-    function buildClearanceHeader(seal, division, maogmang, yearImg) {
+    function buildClearanceHeader(banner, yearImg) {
+      var srcW = (banner && (banner.naturalWidth || banner.width)) || 1024;
+      var srcH = (banner && (banner.naturalHeight || banner.height)) || 219;
       var w = 2480;
-      var h = 560;
+      var h = Math.round(w * srcH / srcW);
       var canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       var ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#f5a623';
+      var scale = w / srcW;
+      ctx.fillStyle = '#ff7223';
       ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath();
-      ctx.moveTo(0, 470);
-      ctx.bezierCurveTo(520, 370, 980, 540, 1500, 420);
-      ctx.bezierCurveTo(1900, 320, 2160, 360, w, 270);
-      ctx.lineTo(w, h);
-      ctx.lineTo(0, h);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = '#1d4ed8';
-      ctx.lineWidth = 38;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-20, 452);
-      ctx.bezierCurveTo(520, 352, 980, 522, 1500, 402);
-      ctx.bezierCurveTo(1900, 302, 2160, 342, w + 20, 252);
-      ctx.stroke();
-      var logoSize = 176;
-      var divX = 236;
-      var divY = 22;
-      var sealMark = recolorSealRingText(seal);
-      if (division) ctx.drawImage(division, divX, divY, logoSize, logoSize);
-      var disk = logoSize * (496 / 500);
-      var sealDraw = disk * (1024 / 822);
-      var sealX = 8;
-      var sealY = divY + logoSize * (4 / 500) - sealDraw * (95 / 1024);
-      var sealCx = sealX + sealDraw * ((86 + 908) / 2) / 1024;
-      var sealCy = sealY + sealDraw * ((95 + 921) / 2) / 1024;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(sealCx, sealCy, disk / 2, 0, Math.PI * 2);
-      ctx.fill();
-      if (sealMark) ctx.drawImage(sealMark, sealX, sealY, sealDraw, sealDraw);
-      if (maogmang) {
-        var wordH = 86;
-        var maoW = wordH * (326 / 48);
-        var daetW = wordH * (382 / 117);
-        var wordY = 214;
-        var wordX = 16;
-        ctx.drawImage(maogmang, 48, 27, 326, 48, wordX, wordY, maoW, wordH);
-        ctx.drawImage(maogmang, 17, 86, 382, 117, wordX + maoW + 14, wordY, daetW, wordH);
+      if (banner) ctx.drawImage(banner, 0, 0, w, h);
+      ctx.fillStyle = '#ff7223';
+      ctx.fillRect(Math.round(700 * scale), 0, w, Math.round(112 * scale));
+      if (yearImg) {
+        ctx.drawImage(
+          yearImg,
+          Math.round(742 * scale),
+          Math.round(6 * scale),
+          Math.round(270 * scale),
+          Math.round(98 * scale)
+        );
       }
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#111111';
-      ctx.font = 'bold 34px Times New Roman, Times, serif';
-      ctx.fillText('REPUBLIC OF THE PHILIPPINES', 1320, 62);
-      ctx.fillText('PROVINCE OF CAMARINES NORTE', 1320, 104);
-      ctx.fillText('MUNICIPALITY OF DAET', 1320, 146);
-      ctx.font = 'italic bold 64px Times New Roman, Times, serif';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = '#1e3a8a';
-      ctx.strokeText('MARKET DIVISION', 1320, 220);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText('MARKET DIVISION', 1320, 220);
-      ctx.font = 'bold 32px Times New Roman, Times, serif';
-      ctx.fillStyle = '#111111';
-      ctx.fillText('J. Lukban Street, Daet, Camarines Norte', 1320, 262);
-      if (yearImg) ctx.drawImage(yearImg, w - 640, 18, 580, 180);
       return canvas.toDataURL('image/png');
     }
 
     function loadClearanceArt() {
       return Promise.all([
-        loadClearanceImage('assets/imgs/bayan-ng-daet.png'),
-        loadClearanceImage('assets/imgs/market-division-seal.png'),
-        loadClearanceImage('assets/imgs/maogmang-daet.png'),
+        loadClearanceImage('assets/imgs/clearance-header-banner.png'),
         loadClearanceImage('assets/imgs/palengke.jpg'),
         loadClearanceImage('assets/imgs/market-admin-signature.png')
       ]).then(function (imgs) {
-        var divisionImg = imgs[1];
+        var banner = imgs[0];
         var year = new Date().getFullYear();
-        return loadClearanceImage(buildYearMark(imgs[3], year)).then(function (yearImg) {
-          var signatureImg = imgs[4];
+        var bw = banner ? (banner.naturalWidth || banner.width) : 1024;
+        var bh = banner ? (banner.naturalHeight || banner.height) : 219;
+        return loadClearanceImage(buildYearMark(imgs[1], year)).then(function (yearImg) {
+          var signatureImg = imgs[2];
           return {
-            header: buildClearanceHeader(imgs[0], divisionImg, imgs[2], yearImg),
+            header: buildClearanceHeader(banner, yearImg),
+            headerRatio: bh / bw,
             signature: imageToPng(signatureImg),
             signatureRatio: (signatureImg && signatureImg.naturalWidth) ? (signatureImg.naturalHeight / signatureImg.naturalWidth) : (388 / 734)
           };
@@ -14522,17 +14487,15 @@ console.log('Check console for errors and network requests');
       var width = right - left;
       var isRenew = row.type === 'renewal';
       var y = 2;
+      var headerH = pageW * ((art && art.headerRatio) || (219 / 1024));
       if (art && art.header) {
-        try { doc.addImage(art.header, 'PNG', 0, 0, pageW, 47); } catch (err) {}
+        try { doc.addImage(art.header, 'PNG', 0, 0, pageW, headerH); } catch (err) {}
       }
-      y = 52;
+      y = headerH + 6;
       doc.setTextColor(0, 0, 0);
       doc.setFont('times', 'bold');
       doc.setFontSize(16);
       doc.text('MARKET CLEARANCE', pageW / 2, y, { align: 'center' });
-      var titleW = doc.getTextWidth('MARKET CLEARANCE');
-      doc.setLineWidth(0.45);
-      doc.line((pageW - titleW) / 2, y + 1.2, (pageW + titleW) / 2, y + 1.2);
 
       y = 59;
       doc.setFont('times', 'bold');
