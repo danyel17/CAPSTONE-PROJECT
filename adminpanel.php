@@ -7171,8 +7171,20 @@ console.log('Check console for errors and network requests');
 
   .reports-toolbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem;
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.25rem;
   }
+  .reports-toolbar .rep-date-btn { flex: 1 1 240px; }
+  .reports-toolbar .rep-export { margin-left: auto; }
+  .reports-chart-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem;
+    margin: 0 0 1.1rem; padding: 0.7rem 0.85rem;
+    background: #f8fafc; border: 1px solid #eef0f4; border-radius: 14px;
+  }
+  .reports-chart-bar__label {
+    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em;
+    text-transform: uppercase; color: #9ca3af; margin-right: 0.15rem;
+  }
+  .reports-chart-bar .rep-tabs { flex: 1 1 auto; }
   .rep-control {
     display: inline-flex; align-items: center; gap: 0.5rem;
     background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
@@ -7364,6 +7376,13 @@ console.log('Check console for errors and network requests');
     .reports-charts, .reports-bottom { grid-template-columns: 1fr; }
     .reports-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
+  @media (max-width: 720px) {
+    .reports-toolbar .rep-export { margin-left: 0; }
+    .reports-chart-bar .rep-control,
+    .reports-chart-bar .rep-tabs { width: 100%; }
+    .reports-chart-bar .rep-control select { flex: 1; min-width: 0; }
+    .rep-tab { flex: 1; text-align: center; padding: 0.45rem 0.35rem; }
+  }
   @media (max-width: 560px) {
     .reports-stats { grid-template-columns: 1fr; }
     .rep-tabs { width: 100%; justify-content: space-between; }
@@ -7378,6 +7397,8 @@ console.log('Check console for errors and network requests');
   body.dark-mode .rep-control select,
   body.dark-mode .rep-search input { color: #e0e0e0; }
   body.dark-mode .rep-control i { color: #ffffff; }
+  body.dark-mode .reports-chart-bar { background: #1a1a1a; border-color: #333; }
+  body.dark-mode .reports-chart-bar__label { color: #8a8a8a; }
   body.dark-mode .rep-tabs { background: #2a2a2a; }
   body.dark-mode .rep-tab { color: #9ca3af; }
   body.dark-mode .rep-tab:hover { color: #a5b4fc; }
@@ -11638,23 +11659,7 @@ console.log('Check console for errors and network requests');
                 <option value="year">This Year</option>
               </select>
             </div>
-            <div class="rep-control">
-              <i class="fas fa-chevron-down rep-caret" aria-hidden="true"></i>
-              <i class="fas fa-folder-open"></i>
-              <select id="repTypeFilter" onchange="applyReportsFilters()">
-                <option value="all">Applications</option>
-                <option value="new">New Application</option>
-                <option value="renewal">Renewal</option>
-                <option value="pending">Pending</option>
-              </select>
-            </div>
             <button type="button" class="rep-date-btn" id="repDatePickerBtn">Select date for reports</button>
-            <div class="rep-tabs" id="repTabs">
-              <button type="button" class="rep-tab active" data-status="all" onclick="setReportsStatus('all', this)">All</button>
-              <button type="button" class="rep-tab" data-status="approved" onclick="setReportsStatus('approved', this)">Approved</button>
-              <button type="button" class="rep-tab" data-status="pending" onclick="setReportsStatus('pending', this)">Pending</button>
-              <button type="button" class="rep-tab" data-status="incomplete" onclick="setReportsStatus('incomplete', this)">Incomplete</button>
-            </div>
             <button type="button" class="rep-export" id="repExportBtn" onclick="exportReportsPdf()"><i class="fas fa-download"></i> Export</button>
           </div>
 
@@ -11721,10 +11726,30 @@ console.log('Check console for errors and network requests');
             </div>
           </div>
 
+          <div class="reports-chart-bar" aria-label="Chart filters">
+            <span class="reports-chart-bar__label">Charts</span>
+            <div class="rep-control">
+              <i class="fas fa-chevron-down rep-caret" aria-hidden="true"></i>
+              <i class="fas fa-folder-open"></i>
+              <select id="repTypeFilter" onchange="applyReportsFilters()" aria-label="Filter charts by application type">
+                <option value="all">Applications</option>
+                <option value="new">New Application</option>
+                <option value="renewal">Renewal</option>
+                <option value="pending">Pending</option>
+              </select>
+            </div>
+            <div class="rep-tabs" id="repTabs">
+              <button type="button" class="rep-tab active" data-status="all" onclick="setReportsStatus('all', this)">All</button>
+              <button type="button" class="rep-tab" data-status="approved" onclick="setReportsStatus('approved', this)">Approved</button>
+              <button type="button" class="rep-tab" data-status="pending" onclick="setReportsStatus('pending', this)">Pending</button>
+              <button type="button" class="rep-tab" data-status="incomplete" onclick="setReportsStatus('incomplete', this)">Incomplete</button>
+            </div>
+          </div>
+
           <div class="reports-charts">
             <div class="rep-panel">
               <div class="rep-panel-head">
-                <h3>Monthly Applications</h3>
+                <h3 id="repMonthlyTitle">Monthly Applications</h3>
                 <div class="rep-legend">
                   <span><i class="rep-dot green"></i> Approved</span>
                   <span><i class="rep-dot orange"></i> Pending</span>
@@ -13632,22 +13657,27 @@ console.log('Check console for errors and network requests');
       return left === right ? left : left + ' – ' + right;
     }
 
-    function getFiltered() {
+    function passesDate(row) {
       var range = (document.getElementById('repDateRange') || {}).value || 'all';
+      if (repCustomStart && repCustomEnd) return inCustomRange(row.date);
+      return inDateRange(row.date, range);
+    }
+
+    function getScoped() {
+      return repData().filter(passesDate);
+    }
+
+    function passesChartFilters(row) {
       var type = (document.getElementById('repTypeFilter') || {}).value || 'all';
-      var useCustom = !!(repCustomStart && repCustomEnd);
-      return repData().filter(function (a) {
-        if (useCustom) {
-          if (!inCustomRange(a.date)) return false;
-        } else if (!inDateRange(a.date, range)) {
-          return false;
-        }
-        if (type === 'new' && a.type !== 'new') return false;
-        if (type === 'renewal' && a.type !== 'renewal') return false;
-        if (type === 'pending' && a.status !== 'pending') return false;
-        if (repStatus !== 'all' && a.status !== repStatus) return false;
-        return true;
-      });
+      if (type === 'new' && row.type !== 'new') return false;
+      if (type === 'renewal' && row.type !== 'renewal') return false;
+      if (type === 'pending' && row.status !== 'pending') return false;
+      if (repStatus !== 'all' && row.status !== repStatus) return false;
+      return true;
+    }
+
+    function getChartRows() {
+      return getScoped().filter(passesChartFilters);
     }
 
     function updateCards(rows) {
@@ -13675,39 +13705,83 @@ console.log('Check console for errors and network requests');
       return 'All time';
     }
 
-    function buildMonthly(rows) {
-      var labels = [], keys = [];
+    function pushDay(labels, keys, date) {
+      labels.push(date.toLocaleString('en-US', { month: 'short', day: 'numeric' }));
+      keys.push(isoFromDate(date));
+    }
+
+    function pushMonth(labels, keys, date, withYear) {
+      var name = date.toLocaleString('en-US', { month: 'short' });
+      labels.push(withYear ? name + ' ' + date.getFullYear() : name);
+      keys.push(date.getFullYear() + '-' + pad(date.getMonth() + 1));
+    }
+
+    function chartBuckets() {
+      var labels = [], keys = [], mode = 'month', title = 'Monthly Applications';
       if (repCustomStart && repCustomEnd) {
         var from = dateFromIso(repCustomStart);
         var to = dateFromIso(repCustomEnd);
         if (from && to) {
           if (from > to) { var swap = from; from = to; to = swap; }
-          var cursor = new Date(from.getFullYear(), from.getMonth(), 1);
-          var last = new Date(to.getFullYear(), to.getMonth(), 1);
-          var spanYears = from.getFullYear() !== to.getFullYear();
-          var guard = 0;
-          while (cursor <= last && guard < 24) {
-            var name = cursor.toLocaleString('en-US', { month: 'short' });
-            labels.push(spanYears ? name + ' ' + cursor.getFullYear() : name);
-            keys.push(cursor.getFullYear() + '-' + pad(cursor.getMonth() + 1));
-            cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
-            guard++;
+          var daySpan = Math.round((startOfDay(to) - startOfDay(from)) / 86400000);
+          title = rangeLabel() || 'Selected dates';
+          if (daySpan <= 31) {
+            mode = 'day';
+            var day = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+            var guardDay = 0;
+            while (day <= to && guardDay < 40) {
+              pushDay(labels, keys, day);
+              day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+              guardDay++;
+            }
+          } else {
+            var cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+            var last = new Date(to.getFullYear(), to.getMonth(), 1);
+            var spanYears = from.getFullYear() !== to.getFullYear();
+            var guard = 0;
+            while (cursor <= last && guard < 24) {
+              pushMonth(labels, keys, cursor, spanYears);
+              cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+              guard++;
+            }
           }
         }
       }
       if (!keys.length) {
         var now = new Date();
-        for (var i = 5; i >= 0; i--) {
-          var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-          labels.push(d.toLocaleString('en-US', { month: 'short' }));
-          keys.push(d.getFullYear() + '-' + pad(d.getMonth() + 1));
+        var range = (document.getElementById('repDateRange') || {}).value || 'all';
+        if (range === 'day') {
+          mode = 'day';
+          title = 'This day';
+          pushDay(labels, keys, now);
+        } else if (range === 'month') {
+          mode = 'day';
+          title = 'This month';
+          var dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+          for (var d = 1; d <= dim; d++) {
+            labels.push(String(d));
+            keys.push(isoFromDate(new Date(now.getFullYear(), now.getMonth(), d)));
+          }
+        } else if (range === 'year') {
+          title = 'This year';
+          for (var m = 0; m < 12; m++) pushMonth(labels, keys, new Date(now.getFullYear(), m, 1), false);
+        } else {
+          for (var i = 5; i >= 0; i--) {
+            pushMonth(labels, keys, new Date(now.getFullYear(), now.getMonth() - i, 1), false);
+          }
         }
       }
+      return { labels: labels, keys: keys, mode: mode, title: title };
+    }
+
+    function buildMonthly(rows) {
+      var buckets = chartBuckets();
+      var labels = buckets.labels, keys = buckets.keys, mode = buckets.mode;
       var ap = {}, pe = {}, re = {};
       keys.forEach(function (k) { ap[k] = 0; pe[k] = 0; re[k] = 0; });
       rows.forEach(function (r) {
         if (!r.date) return;
-        var k = r.date.slice(0, 7);
+        var k = mode === 'day' ? String(r.date).slice(0, 10) : String(r.date).slice(0, 7);
         if (!(k in ap)) return;
         if (r.status === 'approved') ap[k]++;
         else if (r.status === 'pending') pe[k]++;
@@ -13715,6 +13789,7 @@ console.log('Check console for errors and network requests');
       });
       return {
         labels: labels,
+        title: buckets.title,
         approved: keys.map(function (k) { return ap[k]; }),
         pending: keys.map(function (k) { return pe[k]; }),
         rejected: keys.map(function (k) { return re[k]; })
@@ -13725,6 +13800,7 @@ console.log('Check console for errors and network requests');
       var canvas = document.getElementById('repMonthlyChart');
       if (!canvas || typeof Chart === 'undefined') return;
       var m = buildMonthly(rows);
+      setText('repMonthlyTitle', m.title);
       if (repMonthlyChart) repMonthlyChart.destroy();
       repMonthlyChart = new Chart(canvas.getContext('2d'), {
         type: 'bar',
@@ -13901,7 +13977,7 @@ console.log('Check console for errors and network requests');
       var grid = document.getElementById('repRangeGrid');
       if (!openBtn || !overlay || openBtn.dataset.bound === '1') return;
       openBtn.dataset.bound = '1';
-      document.querySelectorAll('.reports-toolbar .rep-control').forEach(function (control) {
+      document.querySelectorAll('.reports-toolbar .rep-control, .reports-chart-bar .rep-control').forEach(function (control) {
         control.addEventListener('click', function (ev) {
           if (ev.target.tagName === 'SELECT') return;
           var sel = control.querySelector('select');
@@ -13972,12 +14048,23 @@ console.log('Check console for errors and network requests');
       }
     }
 
+    function countStatuses(rows) {
+      var pending = 0, approved = 0, incomplete = 0;
+      rows.forEach(function (r) {
+        if (r.status === 'pending') pending++;
+        else if (r.status === 'approved') approved++;
+        else if (r.status === 'incomplete') incomplete++;
+      });
+      return { total: rows.length, pending: pending, approved: approved, incomplete: incomplete };
+    }
+
     window.applyReportsFilters = function () {
-      var rows = getFiltered();
-      var c = updateCards(rows);
-      renderMonthly(rows);
-      renderStatus(c);
-      renderCategories(rows);
+      var scoped = getScoped();
+      var chartRows = getChartRows();
+      updateCards(scoped);
+      renderMonthly(chartRows);
+      renderStatus(countStatuses(chartRows));
+      renderCategories(scoped);
     };
 
     window.setReportsStatus = function (status, btn) {
@@ -14005,15 +14092,7 @@ console.log('Check console for errors and network requests');
     }
 
     function exportScopeText() {
-      var parts = [rangeLabel() || scopeLabel()];
-      var type = (document.getElementById('repTypeFilter') || {}).value || 'all';
-      if (type === 'new') parts.push('New Application');
-      else if (type === 'renewal') parts.push('Renewal');
-      else if (type === 'pending') parts.push('Pending');
-      if (repStatus === 'approved') parts.push('Approved');
-      else if (repStatus === 'pending') parts.push('Pending');
-      else if (repStatus === 'incomplete') parts.push('Incomplete');
-      return parts.filter(function (part, index) { return parts.indexOf(part) === index; }).join('  ·  ');
+      return [rangeLabel() || scopeLabel(), 'Approved'].join('  ·  ');
     }
 
     function clearLogoBackground(img) {
@@ -14750,7 +14829,7 @@ console.log('Check console for errors and network requests');
         alert('PDF export is still loading. Please try again.');
         return;
       }
-      var rows = getFiltered().filter(function (row) {
+      var rows = getScoped().filter(function (row) {
         return row.status === 'approved';
       }).sort(function (a, b) {
         var byDate = String(a.date || '').localeCompare(String(b.date || ''));
