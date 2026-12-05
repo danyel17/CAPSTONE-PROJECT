@@ -555,7 +555,8 @@ $profile_activity_count = count($profile_activity_entries);
     .navbar-logo .brand__mark img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
+      image-rendering: high-quality;
       display: block;
     }
     .navbar-toggler {

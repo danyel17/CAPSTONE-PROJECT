@@ -416,8 +416,9 @@ $pv = function ($key) {
         .form-side-head__logo {
             width: 42px;
             height: 42px;
-            border-radius: 12px;
-            object-fit: cover;
+            border-radius: 50%;
+            object-fit: contain;
+            image-rendering: high-quality;
             display: block;
             box-shadow: 0 4px 14px rgba(46, 35, 108, 0.16);
         }

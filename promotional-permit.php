@@ -86,7 +86,7 @@ $ticker = [
             transition: border-color 0.3s;
         }
         .site-nav.scrolled .brand__mark { border-color: #efeefe; }
-        .brand__mark img { width: 100%; height: 100%; object-fit: cover; }
+        .brand__mark img { width: 100%; height: 100%; object-fit: contain; image-rendering: high-quality; display: block; }
         .brand__text {
             font-family: var(--serif);
             font-weight: 400;

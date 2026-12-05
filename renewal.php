@@ -1061,7 +1061,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_application'])
       width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
       border: 2px solid rgba(255, 255, 255, 0.85); box-sizing: border-box;
     }
-    .navbar-logo .brand__mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .navbar-logo .brand__mark img { width: 100%; height: 100%; object-fit: contain; image-rendering: high-quality; display: block; }
 
     .nav-pills-wrap {
       display: flex; align-items: center; justify-content: center; position: fixed; top: 0; left: 50%;

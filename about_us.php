@@ -41,7 +41,11 @@ $user_type = $_SESSION['user_type'] ?? 'vendor';
     }
 
     .navbar-brand img {
-      border-radius: 10px;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      object-fit: contain;
+      image-rendering: high-quality;
     }
 
     .nav-link {
@@ -344,9 +348,11 @@ $user_type = $_SESSION['user_type'] ?? 'vendor';
     .footer-logo img {
       width: 60px;
       height: 60px;
-      border-radius: 10px;
-      background: white;
-      padding: 5px;
+      border-radius: 50%;
+      object-fit: contain;
+      image-rendering: high-quality;
+      background: transparent;
+      padding: 0;
     }
 
     .footer-section p {

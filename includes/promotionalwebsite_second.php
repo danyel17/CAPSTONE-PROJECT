@@ -177,7 +177,8 @@ $dpm_vendor_bg = dpm_promo_img_src(
         .brand__mark img {
             width: 100%;
             height: 100%;
-            object-fit: cover;
+            object-fit: contain;
+            image-rendering: high-quality;
             border-radius: 50%;
         }
         .nav-links {

@@ -226,7 +226,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vendor_portal_login']
         .brand__mark img {
             width: 100%;
             height: 100%;
-            object-fit: cover;
+            object-fit: contain;
+            image-rendering: high-quality;
+            display: block;
         }
 
         .nav-links {
@@ -1901,7 +1903,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vendor_portal_login']
             <div class="container vendor-grid">
                 <div class="vendor-copy">
                     <div class="brand__mark">
-                        <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/market-division-seal.png" alt="" width="56" height="56"
+                        <img src="<?php echo htmlspecialchars($pr); ?>assets/imgs/market-division-seal.png" alt="" width="64" height="64"
                              onerror="var p=this.parentNode; this.remove(); var i=document.createElement('i'); i.className='fas fa-store'; i.setAttribute('aria-hidden','true'); p.appendChild(i);">
                     </div>
                     <h2>User<span class="portal-line">Portal</span></h2>

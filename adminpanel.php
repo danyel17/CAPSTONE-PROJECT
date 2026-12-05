@@ -4985,7 +4985,8 @@ console.log('Check console for errors and network requests');
     width: 40px;
     height: 40px;
     object-fit: contain;
-    border-radius: 8px;
+    image-rendering: high-quality;
+    border-radius: 50%;
     flex-shrink: 0;
   }
   .sidebar-title-group {

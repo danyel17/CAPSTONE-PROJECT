@@ -275,7 +275,8 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
     .navbar-logo .brand__mark img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
+      image-rendering: high-quality;
       display: block;
     }
     
@@ -2127,7 +2128,12 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
       margin-bottom: 0.75rem;
     }
     .footer-brand .brand__mark img {
-      border-radius: 8px;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      image-rendering: high-quality;
+      border-radius: 50%;
+      display: block;
     }
     .footer-brand h3 {
       font-family: 'Playfair Display', Georgia, serif;
@@ -2617,7 +2623,8 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
       width: 52px;
       height: 52px;
       border-radius: 50%;
-      object-fit: cover;
+      object-fit: contain;
+      image-rendering: high-quality;
       flex-shrink: 0;
       border: 2px solid #ffffff;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
@@ -2798,7 +2805,8 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
       width: 44px;
       height: 44px;
       border-radius: 50%;
-      object-fit: cover;
+      object-fit: contain;
+      image-rendering: high-quality;
       flex-shrink: 0;
       border: 1px solid #e2e8f0;
       background: #fff;
@@ -2889,7 +2897,8 @@ $fee_new = application_fees_get_by_type($conn, 'new') ?? application_fees_defaul
       width: 28px;
       height: 28px;
       border-radius: 50%;
-      object-fit: cover;
+      object-fit: contain;
+      image-rendering: high-quality;
     }
 
     .fee-rates-spend-note {

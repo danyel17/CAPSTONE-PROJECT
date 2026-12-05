@@ -283,7 +283,7 @@ $rating_scale = [
   }
   @keyframes ratePop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
   .rate-success-logo {
-    width: 76px; height: 76px; border-radius: 18px; object-fit: cover;
+    width: 76px; height: 76px; border-radius: 50%; object-fit: contain; image-rendering: high-quality;
     margin: 0 auto 1rem; display: block; box-shadow: 0 8px 20px rgba(0,0,0,0.4);
   }
   .rate-success-title { font-size: 1.2rem; font-weight: 800; margin: 0 0 0.4rem; line-height: 1.3; }
@@ -328,7 +328,7 @@ $rating_scale = [
     box-shadow: 0 30px 70px rgba(0,0,0,0.5);
   }
   .rate-thanks-logo {
-    width: 72px; height: 72px; border-radius: 18px; object-fit: cover;
+    width: 72px; height: 72px; border-radius: 50%; object-fit: contain; image-rendering: high-quality;
     margin: 0 auto 0.9rem; display: block; box-shadow: 0 8px 20px rgba(0,0,0,0.4);
   }
   .rate-thanks-title { font-size: 1.3rem; font-weight: 800; margin: 0 0 1.4rem; line-height: 1.3; }
