@@ -11445,7 +11445,7 @@ console.log('Check console for errors and network requests');
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>User Name</th>
+                  <th>Vendors</th>
                   <th>Section</th>
                   <th>Block</th>
                   <th>Status</th>
