@@ -14389,11 +14389,13 @@ console.log('Check console for errors and network requests');
       traceWave(0);
       ctx.stroke();
 
-      var sealSize = 100 * s;
-      if (seal) ctx.drawImage(seal, 36 * s, 8 * s, sealSize, sealSize);
-      if (division) ctx.drawImage(division, 150 * s, 8 * s, sealSize, sealSize);
+      var sealSize = 80 * s;
+      var bayX = 46 * s;
+      var divX = bayX + sealSize + 16 * s;
+      if (seal) ctx.drawImage(seal, bayX, 8 * s, sealSize, sealSize);
+      if (division) ctx.drawImage(division, divX, 8 * s, sealSize, sealSize);
       if (maogmang) {
-        var span = (150 + 100 - 36) * s;
+        var span = divX + sealSize - bayX;
         var wordH = 30 * s;
         var maoW = wordH * (326 / 48);
         var daetW = wordH * (382 / 117);
@@ -14405,7 +14407,7 @@ console.log('Check console for errors and network requests');
           daetW *= fit;
           gap *= fit;
         }
-        var wordX = 36 * s + (span - (maoW + daetW + gap)) / 2;
+        var wordX = bayX + (span - (maoW + daetW + gap)) / 2;
         var wordY = 114 * s;
         ctx.drawImage(maogmang, 48, 27, 326, 48, wordX, wordY, maoW, wordH);
         ctx.drawImage(maogmang, 17, 86, 382, 117, wordX + maoW + gap, wordY, daetW, wordH);
