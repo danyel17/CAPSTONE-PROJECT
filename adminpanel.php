@@ -14397,19 +14397,17 @@ console.log('Check console for errors and network requests');
       if (maogmang) {
         var span = divX + sealSize - bayX;
         var wordH = 30 * s;
-        var maoW = wordH * (326 / 48);
+        var maoW = wordH * (280 / 48);
         var daetW = wordH * (382 / 117);
-        var gap = 6 * s;
-        if (maoW + daetW + gap > span) {
-          var fit = span / (maoW + daetW + gap);
-          wordH *= fit;
-          maoW *= fit;
-          daetW *= fit;
-          gap *= fit;
-        }
-        var wordX = bayX + (span - (maoW + daetW + gap)) / 2;
-        var wordY = 114 * s;
-        ctx.drawImage(maogmang, 48, 27, 326, 48, wordX, wordY, maoW, wordH);
+        var gap = wordH * 0.12;
+        var fit = span / (maoW + daetW + gap);
+        wordH *= fit;
+        maoW *= fit;
+        daetW *= fit;
+        gap *= fit;
+        var wordX = bayX;
+        var wordY = 8 * s + sealSize + 4 * s;
+        ctx.drawImage(maogmang, 95, 27, 280, 48, wordX, wordY, maoW, wordH);
         ctx.drawImage(maogmang, 17, 86, 382, 117, wordX + maoW + gap, wordY, daetW, wordH);
       }
 
