@@ -14389,7 +14389,7 @@ console.log('Check console for errors and network requests');
       traceWave(0);
       ctx.stroke();
 
-      var sealSize = 80 * s;
+      var sealSize = 72 * s;
       var divSize = 66 * s;
       var bayX = 46 * s;
       var bayY = 8 * s;
