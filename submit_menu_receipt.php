@@ -72,9 +72,10 @@ try {
         throw new Exception('User not logged in.');
     }
 
-    $submit_check = dpmReceiptCanSubmitNew($conn, $user_id);
-    if (!$submit_check['allowed']) {
-        throw new Exception($submit_check['reason'] ?? 'You cannot submit a new receipt right now.');
+    dpmEnsureReceiptColumns($conn);
+    $vendor_id = (int)($_POST['vendor_id'] ?? 0);
+    if ($vendor_id <= 0) {
+        throw new Exception('Choose the stall this receipt is for.');
     }
 
     // Use account email from database when valid (session can be empty or stale).
@@ -109,44 +110,41 @@ try {
 
     $section = '';
     $block = '';
+    $stall_number = 0;
 
-    $vendor_stmt = $conn->prepare("SELECT section, block FROM vendors WHERE user_id = ? AND status = 'approved' ORDER BY reviewed_date DESC LIMIT 1");
-    if ($vendor_stmt) {
-        $vendor_stmt->bind_param('i', $user_id);
-        $vendor_stmt->execute();
-        $vendor_result = $vendor_stmt->get_result();
-        if ($vendor_row = $vendor_result->fetch_assoc()) {
-            $section = trim((string)($vendor_row['section'] ?? ''));
-            $block = trim((string)($vendor_row['block'] ?? ''));
-        }
-        $vendor_stmt->close();
+    $vendor_stmt = $conn->prepare("SELECT vendor_name, section, block, stall_number FROM vendors WHERE vendor_id = ? AND user_id = ? LIMIT 1");
+    if (!$vendor_stmt) {
+        dpmReceiptDeleteFileIfExists($file_path_db);
+        throw new Exception('Database error: ' . $conn->error);
+    }
+    $vendor_stmt->bind_param('ii', $vendor_id, $user_id);
+    $vendor_stmt->execute();
+    $vendor_row = $vendor_stmt->get_result()->fetch_assoc();
+    $vendor_stmt->close();
+    if (!$vendor_row) {
+        dpmReceiptDeleteFileIfExists($file_path_db);
+        throw new Exception('That stall is not on your account.');
+    }
+    if (dpmReceiptStallIsPending($conn, $user_id, $vendor_id)) {
+        dpmReceiptDeleteFileIfExists($file_path_db);
+        throw new Exception('A receipt for this stall is already waiting for review.');
     }
 
-    if ($section === '' || $block === '') {
-        $vendor_stmt2 = $conn->prepare("SELECT section, block FROM vendors WHERE user_id = ? ORDER BY submitted_date DESC LIMIT 1");
-        if ($vendor_stmt2) {
-            $vendor_stmt2->bind_param('i', $user_id);
-            $vendor_stmt2->execute();
-            $vendor_result2 = $vendor_stmt2->get_result();
-            if ($vendor_row2 = $vendor_result2->fetch_assoc()) {
-                if ($section === '') {
-                    $section = trim((string)($vendor_row2['section'] ?? ''));
-                }
-                if ($block === '') {
-                    $block = trim((string)($vendor_row2['block'] ?? ''));
-                }
-            }
-            $vendor_stmt2->close();
-        }
+    $vendor_name = trim((string)($vendor_row['vendor_name'] ?? ''));
+    if ($vendor_name !== '') {
+        $user_name = $vendor_name;
     }
+    $section = trim((string)($vendor_row['section'] ?? ''));
+    $block = trim((string)($vendor_row['block'] ?? ''));
+    $stall_number = (int)($vendor_row['stall_number'] ?? 0);
 
-    $stmt = $conn->prepare('INSERT INTO receipts (user_id, user_name, user_email, section, block, receipt_file_path, notes) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    $stmt = $conn->prepare('INSERT INTO receipts (user_id, vendor_id, user_name, user_email, section, block, stall_number, receipt_file_path, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     if (!$stmt) {
         dpmReceiptDeleteFileIfExists($file_path_db);
         throw new Exception('Database error: ' . $conn->error);
     }
 
-    $stmt->bind_param('issssss', $user_id, $user_name, $user_email, $section, $block, $file_path_db, $notes);
+    $stmt->bind_param('iissssiss', $user_id, $vendor_id, $user_name, $user_email, $section, $block, $stall_number, $file_path_db, $notes);
 
     if (!$stmt->execute()) {
         dpmReceiptDeleteFileIfExists($file_path_db);
@@ -170,7 +168,8 @@ try {
 
     // Same detail line as profile activity log (applications/renewals list)
     $det = 'Receipt sent';
-    $loc = trim(implode(' · ', array_filter([$section, $block])));
+    $stall_label = $stall_number > 0 ? ('Stall ' . $stall_number) : '';
+    $loc = trim(implode(' · ', array_filter([$stall_label, $section, $block])));
     if ($loc !== '') {
         $det .= ': ' . $loc;
     }
@@ -187,6 +186,7 @@ try {
     }
 
     $loc = trim(implode(', ', array_filter([
+        $stall_number > 0 ? ('Stall ' . $stall_number) : '',
         $section !== '' ? $section : '',
         $block !== '' ? 'Block ' . $block : '',
     ], function ($part) { return $part !== ''; })));

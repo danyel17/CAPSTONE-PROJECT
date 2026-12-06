@@ -12,6 +12,41 @@ function dpmEnsureReceiptNotificationColumn(mysqli $conn): void
     }
 }
 
+function dpmEnsureReceiptColumns(mysqli $conn): void
+{
+    $table = $conn->query("SHOW TABLES LIKE 'receipts'");
+    if (!$table || $table->num_rows === 0) {
+        return;
+    }
+    $alters = [
+        'vendor_id' => "ALTER TABLE receipts ADD COLUMN vendor_id INT NULL DEFAULT NULL AFTER user_id",
+        'stall_number' => "ALTER TABLE receipts ADD COLUMN stall_number INT NULL DEFAULT NULL AFTER block",
+        'reviewed_by_name' => "ALTER TABLE receipts ADD COLUMN reviewed_by_name VARCHAR(255) NULL DEFAULT NULL AFTER reviewed_by",
+    ];
+    foreach ($alters as $col => $sql) {
+        $chk = $conn->query("SHOW COLUMNS FROM receipts LIKE '" . $conn->real_escape_string($col) . "'");
+        if ($chk && $chk->num_rows === 0) {
+            @$conn->query($sql);
+        }
+    }
+}
+
+function dpmReceiptStallIsPending(mysqli $conn, int $user_id, int $vendor_id): bool
+{
+    if ($user_id <= 0 || $vendor_id <= 0) {
+        return false;
+    }
+    $stmt = $conn->prepare("SELECT id FROM receipts WHERE user_id = ? AND vendor_id = ? AND LOWER(TRIM(COALESCE(status, ''))) = 'pending' LIMIT 1");
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('ii', $user_id, $vendor_id);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return (bool) $row;
+}
+
 function dpmUserActiveReceipt(mysqli $conn, int $user_id): ?array
 {
     if ($user_id <= 0) {

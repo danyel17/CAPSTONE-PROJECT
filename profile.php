@@ -32,10 +32,7 @@ if ($result->num_rows === 0) {
 $user = $result->fetch_assoc();
 $stmt->close();
 
-$receipt_submit_check = dpmReceiptCanSubmitNew($conn, (int)$user_id);
-$receipt_submit_blocked = !($receipt_submit_check['allowed'] ?? true);
-$receipt_block_message = trim((string)($receipt_submit_check['reason'] ?? ''));
-$receipt_block_status = strtolower(trim((string)($receipt_submit_check['status'] ?? '')));
+$receipt_stall_options = [];
 
 
 $profile_stmt = $conn->prepare("SELECT profile_image FROM user_profiles WHERE user_id = ? AND profile_type = 'vendor'");
@@ -224,6 +221,59 @@ if ($apps_stmt) {
 }
 $first_app = $user_applications[0] ?? null;
 $rest_apps = array_slice($user_applications, 1);
+
+$receipt_pending_vendor_ids = [];
+dpmEnsureReceiptColumns($conn);
+$receipt_pending_stmt = $conn->prepare("SELECT vendor_id FROM receipts WHERE user_id = ? AND vendor_id IS NOT NULL AND LOWER(TRIM(COALESCE(status, ''))) = 'pending'");
+if ($receipt_pending_stmt) {
+    $receipt_pending_stmt->bind_param('i', $user_id);
+    $receipt_pending_stmt->execute();
+    $receipt_pending_res = $receipt_pending_stmt->get_result();
+    while ($receipt_pending_row = $receipt_pending_res->fetch_assoc()) {
+        $pending_vendor_id = (int) ($receipt_pending_row['vendor_id'] ?? 0);
+        if ($pending_vendor_id > 0) {
+            $receipt_pending_vendor_ids[$pending_vendor_id] = true;
+        }
+    }
+    $receipt_pending_stmt->close();
+}
+
+$receipt_stall_counts = [];
+foreach ($user_applications as $receipt_app) {
+    $receipt_stall_no = (int) ($receipt_app['stall_number'] ?? 0);
+    $receipt_stall_counts[$receipt_stall_no] = ($receipt_stall_counts[$receipt_stall_no] ?? 0) + 1;
+}
+foreach ($user_applications as $receipt_app) {
+    $receipt_stall_no = (int) ($receipt_app['stall_number'] ?? 0);
+    $receipt_vendor_id = (int) ($receipt_app['vendor_id'] ?? 0);
+    $receipt_type = strtolower(trim((string) ($receipt_app['application_type'] ?? 'new')));
+    $receipt_label = $receipt_stall_no > 0 ? ('Stall ' . $receipt_stall_no) : 'No stall no.';
+    if (($receipt_stall_counts[$receipt_stall_no] ?? 0) > 1) {
+        $receipt_label .= ($receipt_type === 'renewal') ? ' · Renewal' : ' · New';
+    }
+    $receipt_stall_options[] = [
+        'id' => $receipt_vendor_id,
+        'stall' => $receipt_stall_no,
+        'label' => $receipt_label,
+        'section' => trim((string) ($receipt_app['section'] ?? '')),
+        'block' => trim((string) ($receipt_app['block'] ?? '')),
+        'pending' => isset($receipt_pending_vendor_ids[$receipt_vendor_id]),
+    ];
+}
+usort($receipt_stall_options, function ($a, $b) {
+    $a_stall = (int) ($a['stall'] ?? 0);
+    $b_stall = (int) ($b['stall'] ?? 0);
+    if ($a_stall === $b_stall) {
+        return ((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0));
+    }
+    if ($a_stall === 0) {
+        return 1;
+    }
+    if ($b_stall === 0) {
+        return -1;
+    }
+    return $a_stall <=> $b_stall;
+});
 
 // Applications per day - current week Mon-Sun, highlight today
 $chart_data = [0, 0, 0, 0, 0, 0, 0]; // M, T, W, Th, F, Sa, Su
@@ -3482,6 +3532,134 @@ $profile_activity_count = count($profile_activity_entries);
       font-size: 0.72rem;
       opacity: 0.55;
     }
+    .receipt-stall-picker {
+      position: relative;
+      margin-bottom: 1rem;
+    }
+    .receipt-stall-pill {
+      width: 100%;
+      min-height: 3rem;
+      padding: 0.7rem 1rem 0.7rem 1.05rem;
+      border: 1px solid rgba(255, 107, 53, 0.55);
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(255, 107, 53, 0.16), rgba(0, 0, 0, 0.28));
+      color: inherit;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font: inherit;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+    }
+    .receipt-stall-pill i {
+      color: #ff6b35;
+      font-size: 0.78rem;
+      transition: transform 0.2s ease;
+    }
+    .receipt-stall-pill[aria-expanded="true"] i {
+      transform: rotate(180deg);
+    }
+    .receipt-stall-menu {
+      position: absolute;
+      z-index: 8;
+      left: 0;
+      right: 0;
+      top: calc(100% + 0.4rem);
+      max-height: 14rem;
+      overflow: auto;
+      padding: 0.35rem;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: #16161a;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+    }
+    .receipt-stall-option {
+      width: 100%;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      padding: 0.62rem 0.95rem;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .receipt-stall-option:hover,
+    .receipt-stall-option.is-active {
+      background: rgba(255, 107, 53, 0.18);
+      color: #ffb089;
+    }
+    .receipt-stall-detail {
+      margin-top: 0.75rem;
+      padding: 0.85rem 0.95rem 0.8rem;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .receipt-stall-detail-no {
+      margin: 0 0 0.65rem;
+      font-size: 1.02rem;
+      font-weight: 750;
+    }
+    .receipt-stall-detail-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.55rem;
+    }
+    .receipt-stall-detail-meta span {
+      min-width: 0;
+      padding: 0.55rem 0.7rem;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .receipt-stall-detail-meta small {
+      display: block;
+      margin-bottom: 0.15rem;
+      font-size: 0.68rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      opacity: 0.62;
+    }
+    .receipt-stall-detail-meta strong {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 650;
+      line-height: 1.35;
+    }
+    .receipt-stall-pending,
+    .receipt-stall-empty {
+      margin: 0.7rem 0 0;
+      color: #ffb089;
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+    .receipt-stall-empty {
+      margin: 0 0 1rem;
+    }
+    body:not(.darkmode) .receipt-stall-pill {
+      background: #fff7f2;
+      color: #1c1c1e;
+    }
+    body:not(.darkmode) .receipt-stall-menu {
+      background: #fff;
+      border-color: rgba(28, 28, 30, 0.1);
+      box-shadow: 0 16px 36px rgba(28, 28, 30, 0.12);
+    }
+    body:not(.darkmode) .receipt-stall-option:hover,
+    body:not(.darkmode) .receipt-stall-option.is-active {
+      color: #c2410c;
+    }
+    body:not(.darkmode) .receipt-stall-detail {
+      background: rgba(28, 28, 30, 0.03);
+      border-color: rgba(28, 28, 30, 0.08);
+    }
+    body:not(.darkmode) .receipt-stall-detail-meta span {
+      background: rgba(28, 28, 30, 0.04);
+    }
     .profile-manage-panel .account-content-card {
       padding: 0;
       margin: 0;
@@ -4222,20 +4400,38 @@ $profile_activity_count = count($profile_activity_entries);
         </div>
         <div class="account-card-expand-content" id="profileReceiptPanel" hidden>
           <div class="account-content-card profile-manage-form-panel">
-            <?php if ($receipt_submit_blocked): ?>
-            <div class="profile-receipt-block-notice" style="margin-bottom:1rem;padding:0.85rem 1rem;border-radius:10px;background:#fef3c7;border:1px solid #fcd34d;color:#92400e;line-height:1.55;">
-              <strong><i class="fas fa-circle-info"></i> Receipt already on file</strong>
-              <p style="margin:0.45rem 0 0;"><?php echo htmlspecialchars($receipt_block_message, ENT_QUOTES, 'UTF-8'); ?></p>
-              <?php if ($receipt_block_status === 'rejected'): ?>
-              <p style="margin:0.65rem 0 0;"><a href="notification.php" style="color:#b45309;font-weight:600;text-decoration:underline;">Go to Notifications to edit and resubmit</a></p>
+            <form id="profileReceiptForm" class="profile-receipt-form profile-manage-form" enctype="multipart/form-data" novalidate>
+              <?php if (empty($receipt_stall_options)): ?>
+              <p class="receipt-stall-empty" data-translate="profile.receipt.noStalls">No stall applications on this account yet.</p>
+              <?php else: ?>
+              <div class="receipt-stall-picker" id="profileReceiptStallPicker">
+                <button type="button" class="receipt-stall-pill" id="profileReceiptStallPill" aria-haspopup="listbox" aria-expanded="false" aria-controls="profileReceiptStallMenu">
+                  <span id="profileReceiptStallPillLabel" data-translate="profile.receipt.chooseStall">Choose a stall</span>
+                  <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div class="receipt-stall-menu" id="profileReceiptStallMenu" role="listbox" hidden></div>
+                <div class="receipt-stall-detail" id="profileReceiptStallDetail" hidden>
+                  <p class="receipt-stall-detail-no" id="profileReceiptStallNo"></p>
+                  <div class="receipt-stall-detail-meta">
+                    <span>
+                      <small data-translate="profile.receipt.sectionLabel">Section</small>
+                      <strong id="profileReceiptStallSection"></strong>
+                    </span>
+                    <span>
+                      <small data-translate="profile.receipt.blockLabel">Block</small>
+                      <strong id="profileReceiptStallBlock"></strong>
+                    </span>
+                  </div>
+                  <p class="receipt-stall-pending" id="profileReceiptStallPending" hidden data-translate="profile.receipt.stallPending">A receipt for this stall is already waiting for review.</p>
+                </div>
+              </div>
+              <script type="application/json" id="profileReceiptStallsData"><?php echo json_encode($receipt_stall_options, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?></script>
               <?php endif; ?>
-            </div>
-            <?php endif; ?>
-            <form id="profileReceiptForm" class="profile-receipt-form profile-manage-form" enctype="multipart/form-data" novalidate<?php echo $receipt_submit_blocked ? ' data-receipt-blocked="1"' : ''; ?>>
+              <input type="hidden" name="vendor_id" id="profileReceiptVendorId" value="">
               <div class="info-item">
                 <label id="profileReceiptFileLabel" for="profileReceiptFile" data-translate="profile.receipt.fileLabel">Receipt file</label>
                 <div class="profile-receipt-file-shell">
-                  <input type="file" id="profileReceiptFile" name="receipt_file" class="profile-receipt-file-input" accept="image/jpeg,image/png,image/gif,.jpg,.jpeg,.png,.gif" <?php echo $receipt_submit_blocked ? '' : 'required'; ?> aria-labelledby="profileReceiptFileLabel"<?php echo $receipt_submit_blocked ? ' disabled' : ''; ?>>
+                  <input type="file" id="profileReceiptFile" name="receipt_file" class="profile-receipt-file-input" accept="image/jpeg,image/png,image/gif,.jpg,.jpeg,.png,.gif" <?php echo empty($receipt_stall_options) ? 'disabled' : 'required'; ?> aria-labelledby="profileReceiptFileLabel">
                   <div class="profile-receipt-file-inner">
                     <span class="profile-receipt-file-btn"><i class="fas fa-arrow-up-from-bracket" aria-hidden="true"></i> <span data-translate="profile.receipt.chooseFile">Choose file</span></span>
                     <span class="profile-receipt-hint" data-translate="profile.receipt.fileHint">JPG, PNG or GIF · up to 5 MB</span>
@@ -4245,10 +4441,10 @@ $profile_activity_count = count($profile_activity_entries);
               </div>
               <div class="info-item profile-receipt-notes-wrap">
                 <label for="profileReceiptNotes" data-translate="profile.receipt.notesLabel">Note to the office</label>
-                <textarea id="profileReceiptNotes" name="notes" rows="4" maxlength="500" data-translate-placeholder="profile.receipt.notesPlaceholder" placeholder="Anything the allotment office should know about this payment"<?php echo $receipt_submit_blocked ? ' disabled' : ''; ?>></textarea>
+                <textarea id="profileReceiptNotes" name="notes" rows="4" maxlength="500" data-translate-placeholder="profile.receipt.notesPlaceholder" placeholder="Anything the allotment office should know about this payment"<?php echo empty($receipt_stall_options) ? ' disabled' : ''; ?>></textarea>
                 <div class="profile-receipt-char-count" id="profileReceiptCharCount" aria-live="polite">0/500</div>
               </div>
-              <button type="submit" class="profile-manage-submit" id="profileReceiptSubmit"<?php echo $receipt_submit_blocked ? ' disabled' : ''; ?>>
+              <button type="submit" class="profile-manage-submit" id="profileReceiptSubmit" disabled>
                 <i class="fas fa-paper-plane" aria-hidden="true"></i> <span data-translate="profile.receipt.submit">Send to market office</span>
               </button>
               <p id="profileReceiptFeedback" class="mt-2 mb-0" style="font-size: 0.9rem;" role="status" aria-live="polite"></p>
@@ -4578,6 +4774,8 @@ $profile_activity_count = count($profile_activity_entries);
         'profile.receipt.chooseFile':'Choose file','profile.receipt.noFileChosen':'No file chosen',
         'profile.receipt.notesLabel':'Note to the office','profile.receipt.notesPlaceholder':'Anything the allotment office should know about this payment',
         'profile.receipt.submit':'Send to market office','profile.receipt.errNoFile':'Please choose a receipt image.','profile.receipt.emailNotSent':'Receipt saved, but the confirmation email could not be sent. Check spam, or ask the office if SMTP is configured.',
+        'profile.receipt.chooseStall':'Choose a stall','profile.receipt.noStalls':'No stall applications on this account yet.','profile.receipt.errNoStall':'Choose the stall this receipt is for.',
+        'profile.receipt.stallPending':'A receipt for this stall is already waiting for review.','profile.receipt.sectionLabel':'Section','profile.receipt.blockLabel':'Block','profile.receipt.stallWord':'Stall','profile.receipt.noStallNo':'No stall no.',
         'profile.receipt.activityLine':'Receipt #%s submitted',
         'profile.status.approved':'Approved','profile.status.pending':'Pending','profile.status.incomplete':'Incomplete','profile.status.renewal_due':'Renewal Due',
         'profile.app.cta.continue':'Continue','profile.app.cta.fixDocs':'Fix documents','profile.app.cta.viewStall':'View stall','profile.app.cta.renew':'Renew',
@@ -4650,6 +4848,8 @@ $profile_activity_count = count($profile_activity_entries);
         'profile.receipt.chooseFile':'Pumili ng file','profile.receipt.noFileChosen':'Walang napiling file',
         'profile.receipt.notesLabel':'Tala para sa tanggapan','profile.receipt.notesPlaceholder':'Anumang dapat malaman ng allotment office tungkol sa bayad na ito',
         'profile.receipt.submit':'Ipadala sa tanggapan ng pamilihan','profile.receipt.errNoFile':'Mangyaring pumili ng larawan ng resibo.','profile.receipt.emailNotSent':'Nai-save ang resibo, ngunit hindi naipadala ang email na kumpirmasyon. Tingnan ang spam, o tanungin ang tanggapan kung naka-set up ang SMTP.',
+        'profile.receipt.chooseStall':'Pumili ng stall','profile.receipt.noStalls':'Wala pang stall application sa account na ito.','profile.receipt.errNoStall':'Piliin ang stall na pagpapadalhan ng resibong ito.',
+        'profile.receipt.stallPending':'May resibo na para sa stall na ito na naghihintay ng review.','profile.receipt.sectionLabel':'Seksyon','profile.receipt.blockLabel':'Block','profile.receipt.stallWord':'Stall','profile.receipt.noStallNo':'Walang stall no.',
         'profile.receipt.activityLine':'Naipadala ang resibo #%s',
         'profile.status.approved':'Aprubado','profile.status.pending':'Nakabinbin','profile.status.incomplete':'Hindi Kumpleto','profile.status.renewal_due':'Dapat Mag-renew',
         'profile.app.cta.continue':'Magpatuloy','profile.app.cta.fixDocs':'Ayusin ang dokumento','profile.app.cta.viewStall':'Tingnan ang puwesto','profile.app.cta.renew':'Mag-renew',
@@ -5374,6 +5574,82 @@ $profile_activity_count = count($profile_activity_entries);
       var submitBtn = document.getElementById('profileReceiptSubmit');
       var fileInput = document.getElementById('profileReceiptFile');
       var fileNameEl = document.getElementById('profileReceiptFileName');
+      var vendorInput = document.getElementById('profileReceiptVendorId');
+      var stallDataEl = document.getElementById('profileReceiptStallsData');
+      var stallPill = document.getElementById('profileReceiptStallPill');
+      var stallPillLabel = document.getElementById('profileReceiptStallPillLabel');
+      var stallMenu = document.getElementById('profileReceiptStallMenu');
+      var stallDetail = document.getElementById('profileReceiptStallDetail');
+      var stallNoEl = document.getElementById('profileReceiptStallNo');
+      var stallSectionEl = document.getElementById('profileReceiptStallSection');
+      var stallBlockEl = document.getElementById('profileReceiptStallBlock');
+      var stallPendingEl = document.getElementById('profileReceiptStallPending');
+      var stallOptions = [];
+      var selectedStall = null;
+      try {
+        stallOptions = stallDataEl ? JSON.parse(stallDataEl.textContent || '[]') : [];
+      } catch (err) {
+        stallOptions = [];
+      }
+      function stallHeading(option) {
+        var lang = getPreferredLang();
+        var stallNo = parseInt(option && option.stall, 10) || 0;
+        if (stallNo > 0) return tKey(lang, 'profile.receipt.stallWord') + ' ' + stallNo;
+        return tKey(lang, 'profile.receipt.noStallNo');
+      }
+      function syncStallSubmit() {
+        if (!submitBtn) return;
+        var blocked = !selectedStall || !!selectedStall.pending;
+        submitBtn.disabled = blocked;
+      }
+      function renderStallMenu() {
+        if (!stallMenu) return;
+        stallMenu.innerHTML = '';
+        stallOptions.forEach(function (option) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'receipt-stall-option' + (selectedStall && selectedStall.id === option.id ? ' is-active' : '');
+          btn.setAttribute('role', 'option');
+          btn.textContent = option.label || stallHeading(option);
+          btn.addEventListener('click', function () {
+            selectedStall = option;
+            if (vendorInput) vendorInput.value = String(option.id || '');
+            if (stallPillLabel) {
+              stallPillLabel.textContent = option.label || stallHeading(option);
+              stallPillLabel.removeAttribute('data-translate');
+            }
+            if (stallDetail) stallDetail.hidden = false;
+            if (stallNoEl) stallNoEl.textContent = stallHeading(option);
+            if (stallSectionEl) stallSectionEl.textContent = option.section || '—';
+            if (stallBlockEl) stallBlockEl.textContent = option.block || '—';
+            if (stallPendingEl) stallPendingEl.hidden = !option.pending;
+            closeStallMenu();
+            renderStallMenu();
+            syncStallSubmit();
+          });
+          stallMenu.appendChild(btn);
+        });
+      }
+      function closeStallMenu() {
+        if (!stallMenu || !stallPill) return;
+        stallMenu.hidden = true;
+        stallPill.setAttribute('aria-expanded', 'false');
+      }
+      if (stallPill && stallMenu) {
+        stallPill.addEventListener('click', function () {
+          var open = stallMenu.hidden;
+          stallMenu.hidden = !open;
+          stallPill.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        document.addEventListener('click', function (event) {
+          if (!event.target.closest('#profileReceiptStallPicker')) closeStallMenu();
+        });
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape') closeStallMenu();
+        });
+        renderStallMenu();
+      }
+      syncStallSubmit();
       function updateReceiptFileLabel() {
         if (!fileInput || !fileNameEl) return;
         var lang = getPreferredLang();
@@ -5388,10 +5664,23 @@ $profile_activity_count = count($profile_activity_entries);
         updateReceiptFileLabel();
       }
       if (!form || !submitBtn) return;
-      if (form.getAttribute('data-receipt-blocked') === '1') return;
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         var lang = getPreferredLang();
+        if (!selectedStall || !vendorInput || !vendorInput.value) {
+          if (feedback) {
+            feedback.textContent = tKey(lang, 'profile.receipt.errNoStall');
+            feedback.className = 'mt-2 mb-0 is-error';
+          }
+          return;
+        }
+        if (selectedStall.pending) {
+          if (feedback) {
+            feedback.textContent = tKey(lang, 'profile.receipt.stallPending');
+            feedback.className = 'mt-2 mb-0 is-error';
+          }
+          return;
+        }
         var noFile = tKey(lang, 'profile.receipt.errNoFile');
         if (!fileInput || !fileInput.files || !fileInput.files.length) {
           if (feedback) {
@@ -5413,7 +5702,6 @@ $profile_activity_count = count($profile_activity_entries);
             });
           })
           .then(function (data) {
-            submitBtn.disabled = false;
             if (!feedback) return;
             if (data && data.success) {
               var msg = data.message || 'Submitted.';
@@ -5422,16 +5710,26 @@ $profile_activity_count = count($profile_activity_entries);
               }
               feedback.textContent = msg;
               feedback.className = 'mt-2 mb-0 is-success';
-              form.reset();
+              if (fileInput) fileInput.value = '';
+              var notesEl = document.getElementById('profileReceiptNotes');
+              var countEl = document.getElementById('profileReceiptCharCount');
+              if (notesEl) notesEl.value = '';
+              if (countEl) countEl.textContent = '0/500';
               updateReceiptFileLabel();
+              if (selectedStall) {
+                selectedStall.pending = true;
+                if (stallPendingEl) stallPendingEl.hidden = false;
+              }
+              syncStallSubmit();
               if (data.receipt_id) prependReceiptActivityLogRow(data.receipt_id, data.activity_details);
             } else {
               feedback.textContent = (data && data.message) || 'Could not submit.';
               feedback.className = 'mt-2 mb-0 is-error';
+              syncStallSubmit();
             }
           })
           .catch(function () {
-            submitBtn.disabled = false;
+            syncStallSubmit();
             if (feedback) {
               feedback.textContent = 'Could not submit. Please try again.';
               feedback.className = 'mt-2 mb-0 is-error';

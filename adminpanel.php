@@ -25,6 +25,7 @@ require_once 'homepage_news.php';
 require_once 'application_fees.php';
 require_once 'includes/vendor_resubmit_helpers.php';
 require_once 'includes/stall_slot_map.php';
+require_once 'includes/receipt_resubmit_helpers.php';
 
 // Test database connection immediately
 try {
@@ -2833,8 +2834,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 
                 // Update receipt status with notes (allow update regardless of current status)
-                $update_stmt = $conn->prepare("UPDATE receipts SET status = 'approved', reviewed_by = ?, reviewed_at = NOW(), notes = ? WHERE id = ?");
-                $update_stmt->bind_param("isi", $admin_id, $notes, $receipt_id);
+                dpmEnsureReceiptColumns($conn);
+                $reviewer_name = trim((string) ($admin_name ?? ''));
+                if ($reviewer_name === '') {
+                    $reviewer_name = trim((string) ($_SESSION['admin_display_name'] ?? $_SESSION['full_name'] ?? 'Admin'));
+                }
+                $update_stmt = $conn->prepare("UPDATE receipts SET status = 'approved', reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW(), notes = ? WHERE id = ?");
+                $update_stmt->bind_param("issi", $admin_id, $reviewer_name, $notes, $receipt_id);
                 
                 if (!$update_stmt->execute()) {
                     $conn->rollback();
@@ -3979,6 +3985,7 @@ try {
     // Check if receipts table exists
     $table_check = $conn->query("SHOW TABLES LIKE 'receipts'");
     if ($table_check && $table_check->num_rows > 0) {
+        dpmEnsureReceiptColumns($conn);
         // Get total count of ALL receipts (optimized for large datasets)
         $receipts_count_result = $conn->query("SELECT COUNT(*) as total FROM receipts");
         if ($receipts_count_result) {
@@ -3996,6 +4003,7 @@ try {
                 r.user_email,
                 r.section,
                 r.block,
+                r.stall_number,
                 r.receipt_file_path,
                 r.notes,
                 r.status,
@@ -4479,6 +4487,94 @@ foreach ($recent_applications as $ra) {
             return trim((string) ($approver_full_names[(int) ($ra['reviewed_by'] ?? 0)] ?? ''));
         })(),
     ];
+}
+
+$reports_receipts = [];
+$apps_by_vendor = [];
+$apps_by_user = [];
+foreach ($recent_applications as $receipt_app) {
+    $receipt_vendor_id = (int) ($receipt_app['vendor_id'] ?? 0);
+    $receipt_user_id = (int) ($receipt_app['user_id'] ?? 0);
+    if ($receipt_vendor_id > 0) {
+        $apps_by_vendor[$receipt_vendor_id] = $receipt_app;
+    }
+    if ($receipt_user_id > 0) {
+        $apps_by_user[$receipt_user_id][] = $receipt_app;
+    }
+}
+dpmEnsureReceiptColumns($conn);
+$receipt_export_res = $conn->query("SELECT id, user_id, user_name, vendor_id, section, block, stall_number, reviewed_at, reviewed_by, reviewed_by_name, created_at FROM receipts WHERE LOWER(TRIM(COALESCE(status, ''))) = 'approved' ORDER BY reviewed_at DESC, id DESC");
+if ($receipt_export_res) {
+    while ($receipt_export = $receipt_export_res->fetch_assoc()) {
+        $matched_app = null;
+        $matched_vendor_id = (int) ($receipt_export['vendor_id'] ?? 0);
+        if ($matched_vendor_id > 0 && isset($apps_by_vendor[$matched_vendor_id])) {
+            $matched_app = $apps_by_vendor[$matched_vendor_id];
+        } else {
+            $match_score = -1;
+            $receipt_user_id = (int) ($receipt_export['user_id'] ?? 0);
+            $receipt_section = strtolower(trim((string) ($receipt_export['section'] ?? '')));
+            $receipt_block = strtolower(trim((string) ($receipt_export['block'] ?? '')));
+            $receipt_stall = (int) ($receipt_export['stall_number'] ?? 0);
+            foreach ($apps_by_user[$receipt_user_id] ?? [] as $candidate_app) {
+                $score = 0;
+                if ($receipt_stall > 0 && (int) ($candidate_app['stall_number'] ?? 0) === $receipt_stall) {
+                    $score += 4;
+                }
+                if ($receipt_section !== '' && strtolower(trim((string) ($candidate_app['section'] ?? ''))) === $receipt_section) {
+                    $score += 2;
+                }
+                if ($receipt_block !== '' && strtolower(trim((string) ($candidate_app['block'] ?? ''))) === $receipt_block) {
+                    $score += 2;
+                }
+                if ($score > $match_score) {
+                    $match_score = $score;
+                    $matched_app = $candidate_app;
+                }
+            }
+        }
+        $matched_app = $matched_app ?: [];
+        $app_type = strtolower((string) ($matched_app['application_type'] ?? 'new'));
+        $app_type = ($app_type === 'renewal') ? 'renewal' : 'new';
+        $paid_raw = trim((string) ($receipt_export['reviewed_at'] ?? ''));
+        $paid_ts = $paid_raw !== '' ? strtotime($paid_raw) : false;
+        $filter_raw = $paid_ts !== false ? $paid_raw : trim((string) ($receipt_export['created_at'] ?? ''));
+        $filter_ts = $filter_raw !== '' ? strtotime($filter_raw) : false;
+        $full_name = trim((string) ($matched_app['user_name'] ?? $receipt_export['user_name'] ?? ''));
+        if (strcasecmp($full_name, 'Unknown User') === 0) {
+            $full_name = '';
+        }
+        $vendor_name = trim((string) ($receipt_export['user_name'] ?? ''));
+        if ($vendor_name === '' || strcasecmp($vendor_name, 'Unknown User') === 0) {
+            $vendor_name = trim((string) ($matched_app['vendor_name'] ?? $full_name));
+        }
+        $stall_no = (int) ($receipt_export['stall_number'] ?? 0);
+        if ($stall_no <= 0) {
+            $stall_no = (int) ($matched_app['stall_number'] ?? 0);
+        }
+        $released_by = trim((string) ($receipt_export['reviewed_by_name'] ?? ''));
+        if ($released_by === '') {
+            $released_by = trim((string) ($approver_full_names[(int) ($receipt_export['reviewed_by'] ?? 0)] ?? ''));
+        }
+        $reports_receipts[] = [
+            'vendorId' => $matched_vendor_id > 0 ? $matched_vendor_id : (int) ($matched_app['vendor_id'] ?? 0),
+            'name' => $vendor_name !== '' ? $vendor_name : 'Unknown',
+            'fullName' => $full_name,
+            'type' => $app_type,
+            'status' => 'approved',
+            'section' => trim((string) ($receipt_export['section'] ?? $matched_app['section'] ?? '')),
+            'stallNo' => $stall_no > 0 ? (string) $stall_no : '',
+            'stallType' => trim((string) ($receipt_export['block'] ?? $matched_app['block'] ?? '')),
+            'birthdate' => adminFormatBirthdate($matched_app['user_birthdate'] ?? ''),
+            'age' => adminAgeFromBirthdate($matched_app['user_birthdate'] ?? '', $matched_app['user_age'] ?? 0),
+            'gender' => trim((string) ($matched_app['user_gender'] ?? '')),
+            'address' => trim((string) ($matched_app['user_address'] ?? '')),
+            'contact' => trim((string) ($matched_app['user_phone'] ?? '')),
+            'date' => $filter_ts ? date('Y-m-d', $filter_ts) : '',
+            'paidAt' => $paid_ts ? date('Y-m-d H:i:s', $paid_ts) : '',
+            'releasedBy' => $released_by,
+        ];
+    }
 }
 
 // Recent activity feed for Reports (approve / incomplete / reject)
@@ -11458,11 +11554,16 @@ console.log('Check console for errors and network requests');
                 $receipt_status = $receipt['status'] ?? 'pending';
                 $is_pending = ($receipt_status === 'pending');
                 ?>
-                <tr data-name="<?php echo strtolower(($receipt['user_name'] ?? '') . ' ' . ($receipt['section'] ?? '') . ' ' . ($receipt['block'] ?? '')); ?>" data-status="<?php echo htmlspecialchars($receipt_status); ?>">
+                <tr data-name="<?php echo strtolower(($receipt['user_name'] ?? '') . ' ' . ($receipt['section'] ?? '') . ' ' . ($receipt['block'] ?? '') . ' ' . ((int)($receipt['stall_number'] ?? 0) > 0 ? ('stall ' . (int)$receipt['stall_number']) : '')); ?>" data-status="<?php echo htmlspecialchars($receipt_status); ?>">
                   <td><?php echo $receipt['created_at'] ? date('M d, Y h:i A', strtotime($receipt['created_at'])) : 'N/A'; ?></td>
                   <td><?php echo htmlspecialchars($receipt['user_name'] ?? 'N/A'); ?></td>
                   <td><?php echo htmlspecialchars($receipt['section'] ?? 'N/A'); ?></td>
-                  <td><?php echo htmlspecialchars($receipt['block'] ?? 'N/A'); ?></td>
+                  <td>
+                    <?php echo htmlspecialchars($receipt['block'] ?? 'N/A'); ?>
+                    <?php if ((int)($receipt['stall_number'] ?? 0) > 0): ?>
+                      <small class="receipt-reviewed-note">Stall <?php echo (int)$receipt['stall_number']; ?></small>
+                    <?php endif; ?>
+                  </td>
                   <td>
                     <div style="display: flex; flex-direction: column; gap: 6px;">
                     <?php if ($receipt_status === 'approved'): ?>
@@ -11486,6 +11587,7 @@ console.log('Check console for errors and network requests');
                               data-user-name="<?php echo htmlspecialchars($receipt['user_name'] ?? 'N/A', ENT_QUOTES); ?>"
                               data-section="<?php echo htmlspecialchars($receipt['section'] ?? 'N/A', ENT_QUOTES); ?>"
                               data-block="<?php echo htmlspecialchars($receipt['block'] ?? 'N/A', ENT_QUOTES); ?>"
+                              data-stall="<?php echo (int)($receipt['stall_number'] ?? 0); ?>"
                               data-date="<?php echo $receipt['created_at'] ? htmlspecialchars(date('M d, Y h:i A', strtotime($receipt['created_at'])), ENT_QUOTES) : 'N/A'; ?>"
                               data-status="<?php echo htmlspecialchars(ucfirst($receipt_status === 'rejected' ? 'Invalid' : $receipt_status), ENT_QUOTES); ?>"
                               onclick="viewReceiptFromButton(this)">
@@ -11807,6 +11909,7 @@ console.log('Check console for errors and network requests');
         </div>
         <script>
           window.REPORTS_DATA = <?php echo json_encode($reports_apps, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+          window.REPORTS_RECEIPTS = <?php echo json_encode($reports_receipts, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
           window.REPORTS_SECTIONS = <?php echo json_encode($report_sections, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
           window.REPORTS_FEES = <?php echo json_encode(['new' => (int) ($admin_fee_new['price'] ?? 250), 'renewal' => (int) ($admin_fee_renewal['price'] ?? 215)], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
           window.REPORTS_ADMIN_NAME = <?php echo json_encode((string) $admin_name, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
@@ -14498,6 +14601,13 @@ console.log('Check console for errors and network requests');
       return pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + '/' + String(d.getFullYear()).slice(-2) + ' ' + pad(h12) + ':' + pad(d.getMinutes()) + ' ' + ampm;
     }
 
+    function clearancePaidParts(value) {
+      var stamp = clearancePaidStamp(value);
+      var match = stamp.match(/^(\d{2}\/\d{2}\/\d{2})\s+(.+)$/);
+      if (!match) return { date: '00/00/00', time: '00:00 PM', stamp: stamp };
+      return { date: match[1], time: match[2], stamp: stamp };
+    }
+
     function clearanceAmount(type) {
       var fees = window.REPORTS_FEES || {};
       var price = type === 'renewal' ? fees.renewal : fees.new;
@@ -14794,7 +14904,8 @@ console.log('Check console for errors and network requests');
       }
       y = signTop + signH + 3;
       var adminName = String(row.releasedBy || '').trim() || 'Admin';
-      var paidStamp = clearancePaidStamp(row.paidAt);
+      var paidParts = clearancePaidParts(row.paidAt);
+      var paidStamp = paidParts.stamp;
       var paidAmount = clearanceAmount(row.type);
       var peso = clearancePesoMark();
       var pesoH = 2.55;
@@ -14803,9 +14914,9 @@ console.log('Check console for errors and network requests');
         { text: 'Released By: ', bold: false },
         { text: adminName.toUpperCase(), bold: true },
         { text: '; ', bold: false },
-        { text: '00/00/00', bold: true },
+        { text: paidParts.date, bold: true },
         { text: '; ', bold: false },
-        { text: '00:00 PM', bold: true }
+        { text: paidParts.time, bold: true }
       ];
       var orLead = 'OR#:0000000;Date/Time:';
       var orMid = '; Amount: ';
@@ -14870,14 +14981,12 @@ console.log('Check console for errors and network requests');
         alert('PDF export is still loading. Please try again.');
         return;
       }
-      var rows = getScoped().filter(function (row) {
-        return row.status === 'approved';
-      }).sort(function (a, b) {
-        var byDate = String(a.date || '').localeCompare(String(b.date || ''));
+      var rows = (Array.isArray(window.REPORTS_RECEIPTS) ? window.REPORTS_RECEIPTS : []).filter(passesDate).sort(function (a, b) {
+        var byDate = String(a.paidAt || a.date || '').localeCompare(String(b.paidAt || b.date || ''));
         return byDate || String(a.name || '').localeCompare(String(b.name || ''));
       });
       if (!rows.length) {
-        alert('No approved applications match this export.');
+        alert('No approved receipts match this export.');
         return;
       }
       if (btn) btn.dataset.busy = '1';
@@ -18205,6 +18314,7 @@ console.log('Check console for errors and network requests');
       userName: button.dataset.userName || '',
       section: button.dataset.section || '',
       block: button.dataset.block || '',
+      stall: button.dataset.stall || '',
       date: button.dataset.date || '',
       status: button.dataset.status || ''
     });
@@ -18232,6 +18342,8 @@ console.log('Check console for errors and network requests');
       const userName = (details.userName || 'N/A').trim();
       const section = (details.section || 'N/A').trim();
       const block = (details.block || 'N/A').trim();
+      const stallNo = String(details.stall || '').trim();
+      const location = section + ' / ' + block + (stallNo && stallNo !== '0' ? ' · Stall ' + stallNo : '');
       const date = (details.date || 'N/A').trim();
       const status = (details.status || 'N/A').trim();
       const hasDetails = [userName, section, block, date, status].some(function (value) {
@@ -18253,7 +18365,7 @@ console.log('Check console for errors and network requests');
             '</div>' +
             '<div class="receipt-preview-chip">' +
               '<i class="fas fa-map-marker-alt"></i>' +
-              '<span><small>Location</small><strong>' + escapeReceiptPreviewHtml(section) + ' / ' + escapeReceiptPreviewHtml(block) + '</strong></span>' +
+              '<span><small>Location</small><strong>' + escapeReceiptPreviewHtml(location) + '</strong></span>' +
             '</div>' +
           '</div>';
       } else {
