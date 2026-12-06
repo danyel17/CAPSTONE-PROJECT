@@ -4441,7 +4441,7 @@ $profile_activity_count = count($profile_activity_entries);
               </div>
               <div class="info-item profile-receipt-notes-wrap">
                 <label for="profileReceiptNotes" data-translate="profile.receipt.notesLabel">Note to the office</label>
-                <textarea id="profileReceiptNotes" name="notes" rows="4" maxlength="500" data-translate-placeholder="profile.receipt.notesPlaceholder" placeholder="Anything the allotment office should know about this payment"<?php echo empty($receipt_stall_options) ? ' disabled' : ''; ?>></textarea>
+                <textarea id="profileReceiptNotes" name="notes" rows="4" maxlength="500" data-translate-placeholder="profile.receipt.notesPlaceholder" placeholder="Ask anything about this payment if none you may leave this as blank"<?php echo empty($receipt_stall_options) ? ' disabled' : ''; ?>></textarea>
                 <div class="profile-receipt-char-count" id="profileReceiptCharCount" aria-live="polite">0/500</div>
               </div>
               <button type="submit" class="profile-manage-submit" id="profileReceiptSubmit" disabled>
@@ -4772,7 +4772,7 @@ $profile_activity_count = count($profile_activity_entries);
         'profile.receipt.title':'Send receipt','profile.receipt.subtitle':'Upload a payment receipt for the market office to review',
         'profile.receipt.fileLabel':'Receipt file','profile.receipt.fileHint':'JPG, PNG or GIF · up to 5 MB',
         'profile.receipt.chooseFile':'Choose file','profile.receipt.noFileChosen':'No file chosen',
-        'profile.receipt.notesLabel':'Note to the office','profile.receipt.notesPlaceholder':'Anything the allotment office should know about this payment',
+        'profile.receipt.notesLabel':'Note to the office','profile.receipt.notesPlaceholder':'Ask anything about this payment if none you may leave this as blank',
         'profile.receipt.submit':'Send to market office','profile.receipt.errNoFile':'Please choose a receipt image.','profile.receipt.emailNotSent':'Receipt saved, but the confirmation email could not be sent. Check spam, or ask the office if SMTP is configured.',
         'profile.receipt.chooseStall':'Choose a stall','profile.receipt.noStalls':'No stall applications on this account yet.','profile.receipt.errNoStall':'Choose the stall this receipt is for.',
         'profile.receipt.stallPending':'A receipt for this stall is already waiting for review.','profile.receipt.sectionLabel':'Section','profile.receipt.blockLabel':'Block','profile.receipt.stallWord':'Stall','profile.receipt.noStallNo':'No stall no.',
@@ -4846,7 +4846,7 @@ $profile_activity_count = count($profile_activity_entries);
         'profile.receipt.title':'Magpadala ng resibo','profile.receipt.subtitle':'Mag-upload ng resibo ng bayad upang suriin ng tanggapan ng pamilihan',
         'profile.receipt.fileLabel':'File ng resibo','profile.receipt.fileHint':'JPG, PNG o GIF · hanggang 5 MB',
         'profile.receipt.chooseFile':'Pumili ng file','profile.receipt.noFileChosen':'Walang napiling file',
-        'profile.receipt.notesLabel':'Tala para sa tanggapan','profile.receipt.notesPlaceholder':'Anumang dapat malaman ng allotment office tungkol sa bayad na ito',
+        'profile.receipt.notesLabel':'Tala para sa tanggapan','profile.receipt.notesPlaceholder':'Magtanong ng kahit ano tungkol sa bayad na ito. Kung wala, maaari itong iwang blangko.',
         'profile.receipt.submit':'Ipadala sa tanggapan ng pamilihan','profile.receipt.errNoFile':'Mangyaring pumili ng larawan ng resibo.','profile.receipt.emailNotSent':'Nai-save ang resibo, ngunit hindi naipadala ang email na kumpirmasyon. Tingnan ang spam, o tanungin ang tanggapan kung naka-set up ang SMTP.',
         'profile.receipt.chooseStall':'Pumili ng stall','profile.receipt.noStalls':'Wala pang stall application sa account na ito.','profile.receipt.errNoStall':'Piliin ang stall na pagpapadalhan ng resibong ito.',
         'profile.receipt.stallPending':'May resibo na para sa stall na ito na naghihintay ng review.','profile.receipt.sectionLabel':'Seksyon','profile.receipt.blockLabel':'Block','profile.receipt.stallWord':'Stall','profile.receipt.noStallNo':'Walang stall no.',
