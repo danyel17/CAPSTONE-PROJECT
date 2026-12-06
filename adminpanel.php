@@ -14337,48 +14337,127 @@ console.log('Check console for errors and network requests');
       return canvas;
     }
 
-    function buildClearanceHeader(banner, yearImg) {
-      var srcW = (banner && (banner.naturalWidth || banner.width)) || 1024;
-      var srcH = (banner && (banner.naturalHeight || banner.height)) || 219;
-      var w = 2480;
-      var h = Math.round(w * srcH / srcW);
+    function buildClearanceHeader(seal, division, maogmang, yearImg) {
+      var w = 3072;
+      var h = Math.round(w * 219 / 1024);
       var canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       var ctx = canvas.getContext('2d');
-      var scale = w / srcW;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      var s = w / 1024;
       ctx.fillStyle = '#ff7223';
       ctx.fillRect(0, 0, w, h);
-      if (banner) ctx.drawImage(banner, 0, 0, w, h);
-      ctx.fillStyle = '#ff7223';
-      ctx.fillRect(Math.round(700 * scale), 0, w, Math.round(112 * scale));
+
+      var wave = [
+        [0, 0.795], [0.08, 0.835], [0.16, 0.875], [0.24, 0.882],
+        [0.34, 0.845], [0.44, 0.745], [0.52, 0.645], [0.60, 0.555],
+        [0.70, 0.520], [0.80, 0.610], [0.90, 0.760], [1, 0.900]
+      ];
+      function wavePoint(p, lift) {
+        return [p[0] * w, (p[1] - lift) * h];
+      }
+      function traceWave(lift) {
+        ctx.beginPath();
+        ctx.moveTo(wavePoint(wave[0], lift)[0], wavePoint(wave[0], lift)[1]);
+        var i, a, b, mx, my;
+        for (i = 1; i < wave.length; i++) {
+          a = wavePoint(wave[i - 1], lift);
+          b = wavePoint(wave[i], lift);
+          mx = (a[0] + b[0]) / 2;
+          my = (a[1] + b[1]) / 2;
+          ctx.quadraticCurveTo(a[0], a[1], mx, my);
+        }
+        b = wavePoint(wave[wave.length - 1], lift);
+        ctx.lineTo(b[0], b[1]);
+      }
+      traceWave(0);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#e39a52';
+      ctx.lineWidth = Math.round(16 * s);
+      traceWave(0.045);
+      ctx.stroke();
+      ctx.strokeStyle = '#2436b0';
+      ctx.lineWidth = Math.round(22 * s);
+      traceWave(0);
+      ctx.stroke();
+
+      var sealSize = 100 * s;
+      if (seal) ctx.drawImage(seal, 36 * s, 8 * s, sealSize, sealSize);
+      if (division) ctx.drawImage(division, 150 * s, 8 * s, sealSize, sealSize);
+      if (maogmang) {
+        var span = (150 + 100 - 36) * s;
+        var wordH = 30 * s;
+        var maoW = wordH * (326 / 48);
+        var daetW = wordH * (382 / 117);
+        var gap = 6 * s;
+        if (maoW + daetW + gap > span) {
+          var fit = span / (maoW + daetW + gap);
+          wordH *= fit;
+          maoW *= fit;
+          daetW *= fit;
+          gap *= fit;
+        }
+        var wordX = 36 * s + (span - (maoW + daetW + gap)) / 2;
+        var wordY = 114 * s;
+        ctx.drawImage(maogmang, 48, 27, 326, 48, wordX, wordY, maoW, wordH);
+        ctx.drawImage(maogmang, 17, 86, 382, 117, wordX + maoW + gap, wordY, daetW, wordH);
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#111111';
+      ctx.font = '700 ' + Math.round(15 * s) + 'px "Times New Roman", Times, serif';
+      ctx.fillText('REPUBLIC OF THE PHILIPPINES', w * 0.50, 28 * s);
+      ctx.fillText('PROVINCE OF CAMARINES NORTE', w * 0.50, 48 * s);
+      ctx.fillText('MUNICIPALITY OF DAET', w * 0.50, 68 * s);
+      ctx.font = 'italic 900 ' + Math.round(30 * s) + 'px "Times New Roman", Times, serif';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(4, Math.round(3.2 * s));
+      ctx.strokeStyle = '#1d3f9a';
+      ctx.strokeText('MARKET DIVISION', w * 0.50, 104 * s);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('MARKET DIVISION', w * 0.50, 104 * s);
+      ctx.font = '700 ' + Math.round(14 * s) + 'px "Times New Roman", Times, serif';
+      ctx.fillStyle = '#111111';
+      ctx.fillText('J. Lukban Street, Daet, Camarines Norte', w * 0.50, 128 * s);
+
       if (yearImg) {
-        ctx.drawImage(
-          yearImg,
-          Math.round(742 * scale),
-          Math.round(6 * scale),
-          Math.round(270 * scale),
-          Math.round(98 * scale)
-        );
+        var boxX = 760 * s;
+        var boxY = 8 * s;
+        var boxW = 246 * s;
+        var boxH = 92 * s;
+        var iw = yearImg.naturalWidth || yearImg.width;
+        var ih = yearImg.naturalHeight || yearImg.height;
+        var fitYear = Math.min(boxW / iw, boxH / ih);
+        var dw = iw * fitYear;
+        var dh = ih * fitYear;
+        ctx.drawImage(yearImg, boxX + (boxW - dw), boxY + (boxH - dh) / 2, dw, dh);
       }
       return canvas.toDataURL('image/png');
     }
 
     function loadClearanceArt() {
       return Promise.all([
-        loadClearanceImage('assets/imgs/clearance-header-banner.png'),
+        loadClearanceImage('assets/imgs/bayan-ng-daet.png'),
+        loadClearanceImage('assets/imgs/market-division-seal.png'),
+        loadClearanceImage('assets/imgs/maogmang-daet.png'),
         loadClearanceImage('assets/imgs/palengke.jpg'),
         loadClearanceImage('assets/imgs/market-admin-signature.png')
       ]).then(function (imgs) {
-        var banner = imgs[0];
         var year = new Date().getFullYear();
-        var bw = banner ? (banner.naturalWidth || banner.width) : 1024;
-        var bh = banner ? (banner.naturalHeight || banner.height) : 219;
-        return loadClearanceImage(buildYearMark(imgs[1], year)).then(function (yearImg) {
-          var signatureImg = imgs[2];
+        return loadClearanceImage(buildYearMark(imgs[3], year)).then(function (yearImg) {
+          var signatureImg = imgs[4];
           return {
-            header: buildClearanceHeader(banner, yearImg),
-            headerRatio: bh / bw,
+            header: buildClearanceHeader(imgs[0], imgs[1], imgs[2], yearImg),
+            headerRatio: 219 / 1024,
             signature: imageToPng(signatureImg),
             signatureRatio: (signatureImg && signatureImg.naturalWidth) ? (signatureImg.naturalHeight / signatureImg.naturalWidth) : (388 / 734)
           };
