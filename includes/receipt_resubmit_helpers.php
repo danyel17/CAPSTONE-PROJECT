@@ -31,6 +31,34 @@ function dpmEnsureReceiptColumns(mysqli $conn): void
     }
 }
 
+function dpmLogReceiptAdminAction(mysqli $conn, int $vendorId, int $adminId, string $action, string $statusBefore, string $notes): void
+{
+    if ($vendorId <= 0 || $adminId <= 0) {
+        return;
+    }
+    if (!function_exists('dpmEnsureApprovalActionsSchema')) {
+        require_once __DIR__ . '/vendor_resubmit_helpers.php';
+    }
+    dpmEnsureApprovalActionsSchema($conn);
+    $allowedBefore = ['pending', 'approved', 'incomplete', 'resubmitted', 'rejected'];
+    if (!in_array($statusBefore, $allowedBefore, true)) {
+        $statusBefore = 'pending';
+    }
+    $statusAfter = $action === 'receipt_invalid' ? 'rejected' : 'approved';
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    $ua = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
+    $stmt = $conn->prepare("INSERT INTO approval_actions (vendor_id, admin_id, action_type, admin_notes, status_before, status_after, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    if (!$stmt) {
+        error_log('dpmLogReceiptAdminAction prepare failed: ' . $conn->error);
+        return;
+    }
+    $stmt->bind_param('iissssss', $vendorId, $adminId, $action, $notes, $statusBefore, $statusAfter, $ip, $ua);
+    if (!$stmt->execute()) {
+        error_log('dpmLogReceiptAdminAction execute failed: ' . $stmt->error);
+    }
+    $stmt->close();
+}
+
 function dpmReceiptStallIsPending(mysqli $conn, int $user_id, int $vendor_id): bool
 {
     if ($user_id <= 0 || $vendor_id <= 0) {

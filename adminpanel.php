@@ -2818,7 +2818,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->autocommit(false);
                 
                 // Get receipt info before update (check if exists, allow update even if already processed)
-                $receipt_stmt = $conn->prepare("SELECT user_id, user_name, user_email, section, block, status FROM receipts WHERE id = ?");
+                dpmEnsureReceiptColumns($conn);
+                $receipt_stmt = $conn->prepare("SELECT user_id, user_name, user_email, vendor_id, section, block, stall_number, status FROM receipts WHERE id = ?");
                 $receipt_stmt->bind_param("i", $receipt_id);
                 $receipt_stmt->execute();
                 $receipt_result = $receipt_stmt->get_result();
@@ -2834,7 +2835,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 
                 // Update receipt status with notes (allow update regardless of current status)
-                dpmEnsureReceiptColumns($conn);
                 $reviewer_name = trim((string) ($admin_name ?? ''));
                 if ($reviewer_name === '') {
                     $reviewer_name = trim((string) ($_SESSION['admin_display_name'] ?? $_SESSION['full_name'] ?? 'Admin'));
@@ -2853,18 +2853,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 
                 $update_stmt->close();
+
+                $receipt_vendor_id = (int) ($receipt_data['vendor_id'] ?? 0);
+                if ($receipt_vendor_id <= 0) {
+                    $receipt_user_lookup = (int) ($receipt_data['user_id'] ?? 0);
+                    $receipt_section_lookup = (string) ($receipt_data['section'] ?? '');
+                    $receipt_block_lookup = (string) ($receipt_data['block'] ?? '');
+                    $find_vendor = $conn->prepare("SELECT vendor_id FROM vendors WHERE user_id = ? AND section = ? AND block = ? ORDER BY vendor_id DESC LIMIT 1");
+                    if ($find_vendor) {
+                        $find_vendor->bind_param('iss', $receipt_user_lookup, $receipt_section_lookup, $receipt_block_lookup);
+                        $find_vendor->execute();
+                        $found_vendor = $find_vendor->get_result()->fetch_assoc();
+                        $find_vendor->close();
+                        $receipt_vendor_id = (int) ($found_vendor['vendor_id'] ?? 0);
+                    }
+                }
+                dpmLogReceiptAdminAction(
+                    $conn,
+                    $receipt_vendor_id,
+                    (int) $admin_id,
+                    'receipt_approve',
+                    strtolower((string) ($receipt_data['status'] ?? 'pending')),
+                    'Receipt approved'
+                );
                 
                 // Create notification for user
                 require_once 'auth_functions.php';
                 $notification_title = "Receipt Approved";
-                $notification_message = "Your receipt has been approved by the admin.";
+                $receipt_stall_no = (int) ($receipt_data['stall_number'] ?? 0);
+                $receipt_place = trim(implode(', ', array_filter([
+                    (string) ($receipt_data['section'] ?? ''),
+                    (string) ($receipt_data['block'] ?? ''),
+                    $receipt_stall_no > 0 ? ('Stall ' . $receipt_stall_no) : '',
+                ])));
+                $notification_message = $receipt_place !== ''
+                    ? "Your receipt for {$receipt_place} has been approved by the admin."
+                    : "Your receipt has been approved by the admin.";
                 if (!empty($notes)) {
                     $notification_message .= "\n\nAdmin Notes: " . $notes;
                 }
                 $notification_sent = recordApprovalNotification(
                     $conn,
                     $receipt_data['user_id'],
-                    null, // vendor_id is null for receipts
+                    $receipt_vendor_id > 0 ? $receipt_vendor_id : null,
                     'approval',
                     $notification_title,
                     $notification_message,
@@ -2962,7 +2993,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->autocommit(false);
                 
                 // Get receipt info before update (check if exists, allow update even if already processed)
-                $receipt_stmt = $conn->prepare("SELECT user_id, user_name, user_email, section, block, status FROM receipts WHERE id = ?");
+                dpmEnsureReceiptColumns($conn);
+                $receipt_stmt = $conn->prepare("SELECT user_id, user_name, user_email, vendor_id, section, block, stall_number, status FROM receipts WHERE id = ?");
                 $receipt_stmt->bind_param("i", $receipt_id);
                 $receipt_stmt->execute();
                 $receipt_result = $receipt_stmt->get_result();
@@ -2998,11 +3030,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 
                 $update_stmt->close();
+
+                $receipt_vendor_id = (int) ($receipt_data['vendor_id'] ?? 0);
+                if ($receipt_vendor_id <= 0) {
+                    $receipt_user_lookup = (int) ($receipt_data['user_id'] ?? 0);
+                    $receipt_section_lookup = (string) ($receipt_data['section'] ?? '');
+                    $receipt_block_lookup = (string) ($receipt_data['block'] ?? '');
+                    $find_vendor = $conn->prepare("SELECT vendor_id FROM vendors WHERE user_id = ? AND section = ? AND block = ? ORDER BY vendor_id DESC LIMIT 1");
+                    if ($find_vendor) {
+                        $find_vendor->bind_param('iss', $receipt_user_lookup, $receipt_section_lookup, $receipt_block_lookup);
+                        $find_vendor->execute();
+                        $found_vendor = $find_vendor->get_result()->fetch_assoc();
+                        $find_vendor->close();
+                        $receipt_vendor_id = (int) ($found_vendor['vendor_id'] ?? 0);
+                    }
+                }
+                dpmLogReceiptAdminAction(
+                    $conn,
+                    $receipt_vendor_id,
+                    (int) $admin_id,
+                    'receipt_invalid',
+                    strtolower((string) ($receipt_data['status'] ?? 'pending')),
+                    'Receipt marked invalid'
+                );
                 
                 // Create notification for user
                 require_once 'auth_functions.php';
                 $notification_title = "Receipt Invalid";
-                $notification_message = "Your receipt has been marked as invalid by the admin.";
+                $receipt_stall_no = (int) ($receipt_data['stall_number'] ?? 0);
+                $receipt_place = trim(implode(', ', array_filter([
+                    (string) ($receipt_data['section'] ?? ''),
+                    (string) ($receipt_data['block'] ?? ''),
+                    $receipt_stall_no > 0 ? ('Stall ' . $receipt_stall_no) : '',
+                ])));
+                $notification_message = $receipt_place !== ''
+                    ? "Your receipt for {$receipt_place} has been marked as invalid by the admin."
+                    : "Your receipt has been marked as invalid by the admin.";
                 if (!empty($invalid_reason)) {
                     $notification_message .= "\n\nReason: " . $invalid_reason;
                 }
@@ -3013,7 +3076,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $notification_sent = recordApprovalNotification(
                     $conn,
                     $receipt_data['user_id'],
-                    null, // vendor_id is null for receipts
+                    $receipt_vendor_id > 0 ? $receipt_vendor_id : null,
                     'rejection',
                     $notification_title,
                     $notification_message,
@@ -3461,17 +3524,20 @@ try {
         $recent_activities_query = "
             SELECT 
                 aa.action_id,
+                aa.admin_id,
                 aa.action_type,
                 COALESCE(aa.action_date, NOW()) as action_date,
                 COALESCE(aa.admin_notes, '') as admin_notes,
                 COALESCE(v.vendor_name, 'Unknown Vendor') as vendor_name,
                 COALESCE(v.application_type, 'new') as application_type,
                 COALESCE(u.full_name, 'Unknown Admin') as admin_name,
-                COALESCE(u.email, '') as admin_email
+                COALESCE(u.email, '') as admin_email,
+                COALESCE(ap.profile_photo, '') as admin_photo
             FROM approval_actions aa
             LEFT JOIN vendors v ON aa.vendor_id = v.vendor_id
             LEFT JOIN users u ON aa.admin_id = u.user_id
-            WHERE aa.action_type IN ('approve', 'incomplete')
+            LEFT JOIN admin_profiles ap ON ap.admin_id = aa.admin_id
+            WHERE aa.action_type IN ('approve', 'incomplete', 'receipt_approve', 'receipt_invalid')
             ORDER BY COALESCE(aa.action_date, aa.action_id) DESC, aa.action_id DESC
             LIMIT 1
         ";
@@ -6269,6 +6335,14 @@ console.log('Check console for errors and network requests');
     font-weight: 600;
     font-size: 12px;
     flex-shrink: 0;
+    overflow: hidden;
+  }
+  .activity-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+    display: block;
   }
   .activity-content {
     flex: 1;
@@ -10893,21 +10967,43 @@ console.log('Check console for errors and network requests');
                   </div>
                 <?php else: ?>
                   <?php foreach ($recent_activities as $activity): 
-                    $admin_initials = strtoupper(substr($activity['admin_name'] ?? 'A', 0, 1));
-                    $action_icon_class = $activity['action_type'] === 'approve' ? 'approved' : 'incomplete';
-                    $icon = $activity['action_type'] === 'approve' ? 'fa-heart' : 'fa-times-circle';
+                    $activity_admin_name = (string) ($activity['admin_name'] ?? 'Admin');
+                    if ((int) ($activity['admin_id'] ?? 0) === (int) $admin_id && $admin_name !== '') {
+                        $activity_admin_name = $admin_name;
+                    }
+                    $admin_initials = strtoupper(substr($activity_admin_name, 0, 1));
+                    $activity_photo = '';
+                    if ((int) ($activity['admin_id'] ?? 0) === (int) $admin_id && !empty($admin_header_photo)) {
+                        $activity_photo = $admin_header_photo;
+                    } else {
+                        $activity_photo = $dpm_admin_photo_from_file((string) ($activity['admin_photo'] ?? ''));
+                    }
+                    $activity_type = (string) ($activity['action_type'] ?? '');
+                    $action_icon_class = $activity_type === 'approve' || $activity_type === 'receipt_approve' ? 'approved' : 'incomplete';
+                    $icon = ($activity_type === 'approve' || $activity_type === 'receipt_approve') ? 'fa-heart' : 'fa-times-circle';
                     $time_ago = getTimeAgo($activity['action_date']);
                     $vendor_name = htmlspecialchars($activity['vendor_name'] ?? 'Unknown Vendor');
                     $app_type = ucfirst($activity['application_type'] ?? 'application');
+                    $activity_admin_html = htmlspecialchars($activity_admin_name);
                   ?>
                   <div class="activity-item">
-                    <div class="activity-avatar"><?php echo $admin_initials; ?></div>
+                    <div class="activity-avatar">
+                      <?php if ($activity_photo !== ''): ?>
+                        <img src="<?php echo htmlspecialchars($activity_photo); ?>" alt="">
+                      <?php else: ?>
+                        <?php echo $admin_initials; ?>
+                      <?php endif; ?>
+                    </div>
                     <div class="activity-content">
                       <div class="activity-text">
-                        <?php if ($activity['action_type'] === 'approve'): ?>
-                          <strong><?php echo htmlspecialchars($activity['admin_name'] ?? 'Admin'); ?></strong> approved the application: <strong><?php echo $vendor_name; ?></strong> (<span class="activity-item-name"><?php echo $app_type; ?></span>) <i class="fas <?php echo $icon; ?> activity-icon <?php echo $action_icon_class; ?>"></i>
+                        <?php if ($activity_type === 'approve'): ?>
+                          <strong><?php echo $activity_admin_html; ?></strong> approved the application: <strong><?php echo $vendor_name; ?></strong> (<span class="activity-item-name"><?php echo $app_type; ?></span>) <i class="fas <?php echo $icon; ?> activity-icon <?php echo $action_icon_class; ?>"></i>
+                        <?php elseif ($activity_type === 'receipt_approve'): ?>
+                          <strong><?php echo $activity_admin_html; ?></strong> approved the receipt: <strong><?php echo $vendor_name; ?></strong> <i class="fas fa-heart activity-icon approved"></i>
+                        <?php elseif ($activity_type === 'receipt_invalid'): ?>
+                          <strong><?php echo $activity_admin_html; ?></strong> marked the receipt invalid: <strong><?php echo $vendor_name; ?></strong> <i class="fas fa-times-circle activity-icon incomplete"></i>
                         <?php else: ?>
-                          <strong><?php echo htmlspecialchars($activity['admin_name'] ?? 'Admin'); ?></strong> mark as <span style="color: #ffc107; font-weight: 600;">incomplete</span>: <strong><?php echo $vendor_name; ?></strong> (<span class="activity-item-name"><?php echo $app_type; ?></span>) <i class="fas <?php echo $icon; ?> activity-icon <?php echo $action_icon_class; ?>"></i>
+                          <strong><?php echo $activity_admin_html; ?></strong> mark as <span style="color: #ffc107; font-weight: 600;">incomplete</span>: <strong><?php echo $vendor_name; ?></strong> (<span class="activity-item-name"><?php echo $app_type; ?></span>) <i class="fas <?php echo $icon; ?> activity-icon <?php echo $action_icon_class; ?>"></i>
                         <?php endif; ?>
                       </div>
                       <div class="activity-time"><?php echo $time_ago; ?></div>
@@ -11468,13 +11564,26 @@ console.log('Check console for errors and network requests');
                     $log_action = strtolower((string)($log['action_type'] ?? ''));
                     $log_notes = (string)($log['admin_notes'] ?? '');
                     $is_vendor_edit = ($log_action === 'resubmit') || (stripos($log_notes, 'Vendor resubmitted') !== false);
+                    $is_receipt_log = in_array($log_action, ['receipt_approve', 'receipt_invalid'], true);
                     $log_app_kind = (strtolower((string)($log['application_type'] ?? '')) === 'renewal') ? 'renewal' : 'application';
+                    $log_before_label = ucfirst((string) ($status_before ?: 'pending'));
+                    if ($log_before_label === 'Rejected') {
+                        $log_before_label = 'Invalid';
+                    }
                     if ($is_vendor_edit): 
                     ?>
                       <span style="color: #dc3545; font-weight: 700;">
                         <i class="fas fa-pen-to-square" style="margin-right: 5px;"></i>
                         Vendor edit the <?php echo htmlspecialchars($log_app_kind); ?>
                       </span>
+                    <?php elseif ($is_receipt_log): ?>
+                      <span class="badge <?php echo htmlspecialchars((string) ($status_before ?: 'pending')); ?>"><?php echo htmlspecialchars($log_before_label); ?></span>
+                      <i class="fas fa-arrow-right" style="margin: 0 5px; color: #6c757d;"></i>
+                      <?php if ($log_action === 'receipt_invalid'): ?>
+                        <span class="badge rejected">Invalid</span>
+                      <?php else: ?>
+                        <span class="badge approved">Approved</span>
+                      <?php endif; ?>
                     <?php elseif (!empty($status_before) && !empty($status_after)): ?>
                       <span class="badge <?php echo htmlspecialchars($status_before); ?>"><?php echo ucfirst(htmlspecialchars($status_before)); ?></span>
                       <i class="fas fa-arrow-right" style="margin: 0 5px; color: #6c757d;"></i>
@@ -17688,6 +17797,10 @@ console.log('Check console for errors and network requests');
 
     const adminName = activityData.admin_name || 'Admin';
     const adminInitials = adminName.charAt(0).toUpperCase();
+    const headerPhoto = document.querySelector('#headerAvatar img');
+    const avatarHtml = headerPhoto
+      ? '<img src="' + headerPhoto.getAttribute('src') + '" alt="">'
+      : adminInitials;
     const vendorName = activityData.vendor_name || 'Unknown Vendor';
     const appType = activityData.application_type ? activityData.application_type.charAt(0).toUpperCase() + activityData.application_type.slice(1) : 'Application';
     const actionType = activityData.action_type || 'approve';
@@ -17702,7 +17815,7 @@ console.log('Check console for errors and network requests');
     }
 
     activityItem.innerHTML = `
-      <div class="activity-avatar">${adminInitials}</div>
+      <div class="activity-avatar">${avatarHtml}</div>
       <div class="activity-content">
         <div class="activity-text">
           ${activityText}

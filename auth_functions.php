@@ -287,12 +287,13 @@ function recordApprovalNotification($conn, $user_id, $vendor_id, $type, $title, 
 
         $action_required_flag = $action_required ? 1 : 0;
         $action_url = $action_url ?? 'notification.php';
+        $vendor_id_bind = ($vendor_id !== null && (int) $vendor_id > 0) ? (int) $vendor_id : 0;
         $receipt_id_bind = ($receipt_id !== null && (int)$receipt_id > 0) ? (int)$receipt_id : 0;
 
         $stmt = $conn->prepare("
             INSERT INTO approval_notifications
             (user_id, vendor_id, receipt_id, notification_type, title, message, priority, action_required, action_url)
-            VALUES (?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, ?)
+            VALUES (?, NULLIF(?, 0), NULLIF(?, 0), ?, ?, ?, ?, ?, ?)
         ");
 
         if (!$stmt) {
@@ -303,7 +304,7 @@ function recordApprovalNotification($conn, $user_id, $vendor_id, $type, $title, 
         $stmt->bind_param(
             "iiissssis",
             $user_id,
-            $vendor_id,
+            $vendor_id_bind,
             $receipt_id_bind,
             $type,
             $title,

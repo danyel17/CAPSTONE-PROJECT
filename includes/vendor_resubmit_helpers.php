@@ -35,7 +35,7 @@ function dpmEnsureApprovalActionsSchema(mysqli $conn): void
             action_id INT AUTO_INCREMENT PRIMARY KEY,
             vendor_id INT NOT NULL,
             admin_id INT NOT NULL,
-            action_type ENUM('approve', 'incomplete', 'reject', 'pending_review', 'request_changes', 'resubmit') NOT NULL,
+            action_type ENUM('approve', 'incomplete', 'reject', 'pending_review', 'request_changes', 'resubmit', 'receipt_approve', 'receipt_invalid') NOT NULL,
             admin_notes TEXT,
             rejection_reason VARCHAR(255) DEFAULT NULL,
             status_before ENUM('pending', 'approved', 'incomplete', 'resubmitted', 'rejected') NOT NULL DEFAULT 'pending',
@@ -50,7 +50,7 @@ function dpmEnsureApprovalActionsSchema(mysqli $conn): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         // Upgrade older installs where incomplete/resubmit were missing from ENUM columns.
-        $conn->query("ALTER TABLE approval_actions MODIFY action_type ENUM('approve', 'incomplete', 'reject', 'pending_review', 'request_changes', 'resubmit') NOT NULL");
+        $conn->query("ALTER TABLE approval_actions MODIFY action_type ENUM('approve', 'incomplete', 'reject', 'pending_review', 'request_changes', 'resubmit', 'receipt_approve', 'receipt_invalid') NOT NULL");
         $conn->query("ALTER TABLE approval_actions MODIFY status_before ENUM('pending', 'approved', 'incomplete', 'resubmitted', 'rejected') NOT NULL DEFAULT 'pending'");
         $conn->query("ALTER TABLE approval_actions MODIFY status_after ENUM('pending', 'approved', 'incomplete', 'resubmitted', 'rejected') NOT NULL DEFAULT 'pending'");
 
