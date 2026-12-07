@@ -4536,9 +4536,11 @@ if ($receipt_export_res) {
         $matched_app = $matched_app ?: [];
         $app_type = strtolower((string) ($matched_app['application_type'] ?? 'new'));
         $app_type = ($app_type === 'renewal') ? 'renewal' : 'new';
-        $paid_raw = trim((string) ($receipt_export['reviewed_at'] ?? ''));
-        $paid_ts = $paid_raw !== '' ? strtotime($paid_raw) : false;
-        $filter_raw = $paid_ts !== false ? $paid_raw : trim((string) ($receipt_export['created_at'] ?? ''));
+        $submitted_raw = trim((string) ($receipt_export['created_at'] ?? ''));
+        $submitted_ts = $submitted_raw !== '' ? strtotime($submitted_raw) : false;
+        $released_raw = trim((string) ($receipt_export['reviewed_at'] ?? ''));
+        $released_ts = $released_raw !== '' ? strtotime($released_raw) : false;
+        $filter_raw = $released_ts !== false ? $released_raw : $submitted_raw;
         $filter_ts = $filter_raw !== '' ? strtotime($filter_raw) : false;
         $full_name = trim((string) ($matched_app['user_name'] ?? $receipt_export['user_name'] ?? ''));
         if (strcasecmp($full_name, 'Unknown User') === 0) {
@@ -4571,7 +4573,8 @@ if ($receipt_export_res) {
             'address' => trim((string) ($matched_app['user_address'] ?? '')),
             'contact' => trim((string) ($matched_app['user_phone'] ?? '')),
             'date' => $filter_ts ? date('Y-m-d', $filter_ts) : '',
-            'paidAt' => $paid_ts ? date('Y-m-d H:i:s', $paid_ts) : '',
+            'paidAt' => $submitted_ts ? date('Y-m-d H:i:s', $submitted_ts) : '',
+            'releasedAt' => $released_ts ? date('Y-m-d H:i:s', $released_ts) : '',
             'releasedBy' => $released_by,
         ];
     }
@@ -14904,6 +14907,7 @@ console.log('Check console for errors and network requests');
       }
       y = signTop + signH + 3;
       var adminName = String(row.releasedBy || '').trim() || 'Admin';
+      var releasedParts = clearancePaidParts(row.releasedAt);
       var paidParts = clearancePaidParts(row.paidAt);
       var paidStamp = paidParts.stamp;
       var paidAmount = clearanceAmount(row.type);
@@ -14914,9 +14918,9 @@ console.log('Check console for errors and network requests');
         { text: 'Released By: ', bold: false },
         { text: adminName.toUpperCase(), bold: true },
         { text: '; ', bold: false },
-        { text: paidParts.date, bold: true },
+        { text: releasedParts.date, bold: true },
         { text: '; ', bold: false },
-        { text: paidParts.time, bold: true }
+        { text: releasedParts.time, bold: true }
       ];
       var orLead = 'OR#:0000000;Date/Time:';
       var orMid = '; Amount: ';
